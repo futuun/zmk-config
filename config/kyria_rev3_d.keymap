@@ -221,6 +221,8 @@
         HM_UC(hmr_o, pl_o, KEYS_L KEYS_T);
     };
 
+    // display-name is shown on the dongle's screen: 8 characters at most,
+    // a 9th runs into the battery bars
     keymap {
         compatible = "zmk,keymap";
 
@@ -236,7 +238,7 @@
         };
 
         sym {
-            display-name = "SYM";
+            display-name = "SYMBOLS";
 
             bindings = <
                 &none &kp AMPS      &kp PRCNT    &kp HASH     &kp EXCL      &kp LPAR                                 &kp RPAR &kp AT        &kp DLLR     &kp CARET    &kp ASTRK     &none
@@ -247,7 +249,7 @@
         };
 
         fn {
-            display-name = "FN";
+            display-name = "FUNCTION";
 
             bindings = <
                 &none &kp F1        &kp F2       &kp F3       &kp F4        &mkp RCLK                            &kp C_VOL_UP &scrlk_right 0 0 &scrlk_up 0 0 &scrlk_down 0 0 &scrlk_left 0 0 &none

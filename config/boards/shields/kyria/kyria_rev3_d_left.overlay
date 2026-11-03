@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "kyria_rev3_d.dtsi"
+#include "kyria_rev3_d_halves.dtsi"
 
 &kscan0 {
     row-gpios
@@ -22,4 +22,10 @@
     , <&pro_micro 19 GPIO_ACTIVE_HIGH>
     , <&pro_micro 8 GPIO_ACTIVE_HIGH>
     ;
+};
+
+// Battery and USB power for the dongle's screen (half_power.c)
+&left_split {
+    status = "okay";
+    device = <&vbatt>;
 };

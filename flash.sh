@@ -12,11 +12,12 @@ cd "$(dirname "$0")"
 VOLUME=/Volumes/NICENANO
 
 case "${1-}" in
-    left)  UF2=firmware/kyria_rev3_d_left.uf2 ;;
-    right) UF2=firmware/kyria_rev3_d_right.uf2 ;;
-    reset) UF2=firmware/settings_reset.uf2 ;;
+    dongle) UF2=firmware/kyria_rev3_d_dongle.uf2 ;;
+    left)   UF2=firmware/kyria_rev3_d_left.uf2 ;;
+    right)  UF2=firmware/kyria_rev3_d_right.uf2 ;;
+    reset)  UF2=firmware/settings_reset.uf2 ;;
     *)
-        echo "usage: $0 left|right|reset" >&2
+        echo "usage: $0 dongle|left|right|reset" >&2
         exit 1
         ;;
 esac

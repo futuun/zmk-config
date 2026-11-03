@@ -1,8 +1,9 @@
 /*
  * Kyria rev3 with PS/2 trackpoint ("kyria_rev3_d").
  *
- * Flattened from the in-tree kyria shield (kyria_common.dtsi + kyria_rev3)
- * for this single hardware variant.
+ * Shared by every part: the dongle (split central) and both halves
+ * (peripherals). All parts must agree on the matrix transform, the
+ * physical layout and the input split ids.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -13,15 +14,7 @@
 
 / {
     chosen {
-        zmk,kscan = &kscan0;
         zmk,physical-layout = &splitkb_kyria_6col_layout;
-    };
-
-    kscan0: kscan {
-        compatible = "zmk,kscan-gpio-matrix";
-        wakeup-source;
-
-        diode-direction = "col2row";
     };
 
     default_transform: keymap_transform_0 {
@@ -39,68 +32,32 @@
         RC(3,2) RC(3,4) RC(3,5) RC(3,1) RC(3,6) RC(3,7) RC(3,12) RC(3,8) RC(3,9) RC(3,11)
         >;
     };
+
+    // Input events from the halves to the dongle, one split per half: ZMK's
+    // central only discovers the first input split of a peripheral (it
+    // takes the second one's CCC for the first one's CPF), and treats reg 0
+    // as not yet discovered. Each is enabled only on the dongle and the half
+    // that sends it: a peripheral split input must have a device.
+    split_inputs {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        // Battery level + USB power (half_power.h)
+        left_split: left_split@1 {
+            compatible = "zmk,input-split";
+            reg = <1>;
+            status = "disabled";
+        };
+
+        // Trackpoint, plus battery level + USB power
+        right_split: right_split@2 {
+            compatible = "zmk,input-split";
+            reg = <2>;
+            status = "disabled";
+        };
+    };
 };
 
 &splitkb_kyria_6col_layout {
     transform = <&default_transform>;
-};
-
-/*
- * PS/2 Mouse / Trackpoint
- *
- * Driver: badjeff/kb_zmk_ps2_mouse_trackpoint_driver (UART-based PS/2).
- * Everything stays disabled here; the right half enables it in its overlay.
- */
-
-#define MOUSE_PS2_PIN_SCL_PRO_MICRO <&gpio0 20 GPIO_ACTIVE_HIGH>
-#define MOUSE_PS2_PIN_SDA_PRO_MICRO <&gpio0 17 GPIO_ACTIVE_HIGH>
-// Same SDA pin (line above) needs to be defined in pinctrl notation as well
-#define MOUSE_PS2_PIN_SDA_PINCTRL <NRF_PSEL(UART_RX, 0, 17)>
-// Power on reset pin, should change this to low frequency pin
-#define MOUSE_PS2_PIN_RST_PRO_MICRO <&pro_micro 0 GPIO_ACTIVE_HIGH>
-// Next two lines refer to unused pins that are not exposed on nice!nano board, but are required in the configuration.
-#define MOUSE_PS2_PIN_UNEXPOSED_TX <NRF_PSEL(UART_TX, 0, 27)>
-#define MOUSE_PS2_PIN_UNEXPOSED_RX <NRF_PSEL(UART_RX, 0, 28)>
-
-&pinctrl {
-    uart0_ps2_default: uart0_ps2_default {
-        group1 {
-            psels = MOUSE_PS2_PIN_UNEXPOSED_TX,
-                    MOUSE_PS2_PIN_SDA_PINCTRL;
-        };
-    };
-
-    uart0_ps2_off: uart0_ps2_off {
-        group1 {
-            psels = MOUSE_PS2_PIN_UNEXPOSED_TX,
-                    MOUSE_PS2_PIN_UNEXPOSED_RX;
-        };
-    };
-};
-
-&uart0 {
-    status = "disabled";
-    compatible = "nordic,nrf-uarte";
-    current-speed = <14400>;
-    pinctrl-0 = <&uart0_ps2_default>;
-    pinctrl-1 = <&uart0_ps2_off>;
-
-    pinctrl-names = "default", "sleep";
-
-    uart_ps2: uart_ps2 {
-        status = "disabled";
-        compatible = "uart-ps2";
-        scl-gpios = MOUSE_PS2_PIN_SCL_PRO_MICRO;
-        sda-gpios = MOUSE_PS2_PIN_SDA_PRO_MICRO;
-    };
-};
-
-/ {
-    mouse_ps2: mouse_ps2 {
-        status = "disabled";
-        compatible = "zmk,input-mouse-ps2";
-
-        ps2-device = <&uart_ps2>;
-        rst-gpios = MOUSE_PS2_PIN_RST_PRO_MICRO;
-    };
 };

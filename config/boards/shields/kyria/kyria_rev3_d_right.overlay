@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "kyria_rev3_d.dtsi"
+#include "kyria_rev3_d_halves.dtsi"
 #include <input/processors.dtsi>
-#include <dt-bindings/zmk/input_transform.h>
 
 &default_transform {
     col-offset = <7>;
@@ -30,7 +29,7 @@
     ;
 };
 
-// Trackpoint (lives on this half; right is the split central)
+// Trackpoint (lives on this half, its events are processed on the dongle)
 
 &uart0 {
     status = "okay";
@@ -52,20 +51,13 @@
     tp-neg-inertia = <6>;
 };
 
-/ {
-    tp_listener: tp_listener {
-        compatible = "zmk,input-listener";
-        device = <&mouse_ps2>;
-        input-processors = <&zip_xy_swap_mapper>;
-
-        scroller {
-            layers = <1>;
-            input-processors = <&zip_xy_swap_mapper>,
-                               <&zip_xy_to_scroll_mapper>,
-                               <&zip_scroll_transform (INPUT_TRANSFORM_X_INVERT)>,
-                               <&zip_scroll_scaler 1 20>;
-        };
-    };
+// Forward to the dongle. The X/Y swap fixes the sensor's mounting, so it is
+// applied here and the dongle (tp_listener) only ever sees plain mouse axes.
+// half_power.c sends this half's battery reports through it as well.
+&right_split {
+    status = "okay";
+    device = <&mouse_ps2>;
+    input-processors = <&zip_xy_swap_mapper>;
 };
 
 // Interrupt priorities for the PS/2 driver (per its Kconfig docs):
