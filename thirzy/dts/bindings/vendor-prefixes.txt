@@ -1,0 +1,2 @@
+# Devicetree vendor prefixes used by this module's bindings
+thirzy	Thirzy keyboard

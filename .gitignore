@@ -7,6 +7,8 @@
 zmk/
 zephyr/
 modules/
+zmk-unicode/
+# Kyria's trackpoint driver: out of west.yml, still on disk
 kb_zmk_ps2_mouse_trackpoint_driver/
 
 # local build artifacts (see build.sh)

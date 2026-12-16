@@ -2,20 +2,15 @@ manifest:
   remotes:
     - name: zmkfirmware
       url-base: https://github.com/zmkfirmware
-    - name: badjeff
-      url-base: https://github.com/badjeff
-    - name: futuun
-      url-base: https://github.com/futuun
+    - name: urob
+      url-base: https://github.com/urob
   projects:
     - name: zmk
       remote: zmkfirmware
       revision: 4dd95d7840eb3d5a3f59bb29fbf1ab054715ef85
       import: app/west.yml
-    - name: kb_zmk_ps2_mouse_trackpoint_driver
-      remote: badjeff
-      revision: 5ff0b24863ab74390adcc447b0575fcd78442514
     - name: zmk-unicode
-      remote: futuun
-      revision: fdd67fc97096ef18fae29e3d2299127efe94f615
+      remote: urob
+      revision: a1ee16236de5f912a57cd4fe619b0d63b94ea9e5
   self:
     path: config

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+
+# Left half: split central, talks to the host
+if SHIELD_THIRZY_LEFT
+
+config ZMK_SPLIT_ROLE_CENTRAL
+    default y
+
+endif # SHIELD_THIRZY_LEFT
+
+if SHIELD_THIRZY
+
+config ZMK_KEYBOARD_NAME
+    default "Thirzy"
+
+config ZMK_SPLIT
+    default y
+
+endif # SHIELD_THIRZY

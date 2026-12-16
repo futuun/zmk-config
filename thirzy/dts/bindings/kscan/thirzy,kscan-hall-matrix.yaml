@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Analog Hall-effect key matrix: one linear Hall sensor (TMAG5253) under
+  each key, its switch magnet on the other side of the board.
+
+  Each column GPIO drives the EN pins of its column's sensors. Each row is
+  an ADC channel tied to the outputs of one sensor per column; a disabled
+  sensor's output is tri-state, so only the enabled column drives the rows.
+  The driver enables one column at a time and never two: their sensors
+  would fight on the shared rows.
+
+  Keys are numbered down the columns (key n = (n - 1) % rows, column
+  (n - 1) / rows), like the board's silkscreen.
+
+  Each key presses at one depth for every key (actuation-um). Readings are
+  turned into depths with a dipole model of the magnet and a calibration
+  per key (rest, bottom-out range, magnet polarity) that the driver learns
+  by itself and keeps in settings. The depth defaults fit a Gateron Jade
+  Pro/Max magnet read through 1.6 mm FR4; ADC counts assume 12 bits with
+  the sensors' supply as full scale.
+
+compatible: "thirzy,kscan-hall-matrix"
+
+include: kscan.yaml
+
+properties:
+  col-gpios:
+    type: phandle-array
+    required: true
+    description: Sensor enable line of each column, active high.
+
+  io-channels:
+    required: true
+    description: |
+      ADC channel of each row, in row order. All on one ADC, each with a
+      channel node (gain, reference, acquisition time, input).
+
+  settle-us:
+    type: int
+    default: 50
+    description: |
+      Wait between enabling a column and sampling its rows. On rev 1 the
+      first row is within 1-3 counts of its final reading by 50 us, after a
+      1 ms or a 100 ms gap alike (CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP).
+
+  active-period-us:
+    type: int
+    default: 1000
+    description: Scan period while keys are in use.
+
+  idle-period-us:
+    type: int
+    default: 10000
+    description: |
+      Scan period once idle. The first key after a pause waits up to this
+      long, and two keys pressed within one period come out deepest first.
+
+  idle-timeout-ms:
+    type: int
+    default: 10000
+    description: Time with no key pressed or released before scanning at the idle rate.
+
+  zero-field:
+    type: int
+    default: 2048
+    description: |
+      ADC reading at zero field (sensor output at VCC/2). Tells which magnet
+      pole faces a sensor: a released key reads above it with the north pole
+      down. 2048 with the ratiometric setup (VDD/4 reference, 1/4 gain);
+      1877 with the internal 0.6 V reference and 1/6 gain.
+
+  travel-um:
+    type: int
+    default: 3500
+    description: Switch travel from rest to bottom-out.
+
+  magnet-rest-distance-um:
+    type: int
+    default: 7800
+    description: |
+      Distance from the switch magnet to the sensor at rest, for the dipole
+      model (field falling as 1/distance^3) that turns depths into readings.
+      7800 fits a Jade Pro through 1.6 mm FR4, 4300 at bottom-out.
+
+  actuation-um:
+    type: int
+    default: 2000
+    description: Depth at which a key presses, from the top of travel.
+
+  release-hysteresis-um:
+    type: int
+    default: 200
+    description: A pressed key releases once it rises this far above the actuation depth.
+
+  range-min:
+    type: int
+    default: 600
+    description: |
+      Reading change from rest to bottom-out (ADC counts) assumed for a key
+      that hasn't been pressed down fully yet. Keep it below every key's
+      real range: such a key then presses a little early, never late. Rev 1
+      with Jade Max measured 717-792.
+
+  range-max:
+    type: int
+    default: 1200
+    description: |
+      Largest bottom-out change (ADC counts) accepted while learning, so a
+      magnet held near the board can't push a key's actuation much deeper.

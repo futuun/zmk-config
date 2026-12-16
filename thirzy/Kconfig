@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: MIT
+
+config KSCAN_HALL_MATRIX
+    bool "Analog Hall-effect key matrix"
+    default y
+    depends on DT_HAS_THIRZY_KSCAN_HALL_MATRIX_ENABLED
+    depends on KSCAN
+    select ADC
+    select GPIO
+    help
+      Key scan for a matrix of linear Hall sensors: one GPIO per column
+      enables its sensors, one ADC channel per row reads them. See
+      dts/bindings/kscan/thirzy,kscan-hall-matrix.yaml.
+
+if KSCAN_HALL_MATRIX
+
+config KSCAN_HALL_MATRIX_THREAD_PRIORITY
+    int "Scan thread priority"
+    default 5
+    help
+      Preemptible, below ZMK's work queues (cooperative) and above its
+      low-priority queue, so the scan keeps its rate under load.
+
+config KSCAN_HALL_MATRIX_THREAD_STACK_SIZE
+    int "Scan thread stack size"
+    default 2048
+
+config KSCAN_HALL_MATRIX_SAVE_DELAY_S
+    int "Seconds between learning a bottom-out and saving it"
+    default 60
+    help
+      Learned ranges are saved to settings (flash) once this long after
+      the first change, so a typing session costs one flash write.
+
+config KSCAN_HALL_MATRIX_RAW_DUMP_MS
+    int "Log readings this often, in ms (0 = never)"
+    default 0
+    help
+      Bring-up aid: logs every key's latest reading, its noise (max - min
+      since the last dump) and its depth in um. Needs logging, e.g. the
+      zmk-usb-logging snippet (./build.sh debug).
+
+config KSCAN_HALL_MATRIX_SETTLE_SWEEP
+    bool "Measure sensor settling once, 10 s after boot"
+    help
+      Bring-up aid: for each column, samples the rows after a range of
+      settle times, with a 1 ms and a 100 ms gap since the column was last
+      on, and logs the mean readings. Pick settle-us where they stop
+      moving. Scanning pauses for about 30 s while it runs.
+
+module = KSCAN_HALL_MATRIX
+module-str = kscan_hall_matrix
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # KSCAN_HALL_MATRIX
+
+config THIRZY_BEHAVIOR_HALL_RECALIBRATE
+    bool
+    default y
+    depends on DT_HAS_THIRZY_BEHAVIOR_HALL_RECALIBRATE_ENABLED
+    depends on KSCAN_HALL_MATRIX
+
+config THIRZY_LED_MATRIX
+    bool "Thirzy LED matrix (IS31FL3733)"
+    default y
+    depends on DT_HAS_THIRZY_LED_MATRIX_ENABLED
+    select I2C
+    select GPIO
+    help
+      Nothing is drawn yet: keeps the LED driver in software shutdown and
+      logs the LED switch.
+
+if THIRZY_LED_MATRIX
+
+config THIRZY_LED_MATRIX_INIT_PRIORITY
+    int "LED matrix init priority"
+    default 80
+    help
+      After the I2C controller and GPIO.
+
+config THIRZY_LED_MATRIX_TEST_PIXEL
+    bool "Light the top-left pixel (CS9, SW1) for the orientation check"
+    help
+      Bring-up aid: lights one LED at low current while the LED switch is
+      on. It must be the top-left pixel seen from above.
+
+endif # THIRZY_LED_MATRIX
+
+config THIRZY_BATTERY_CUTOFF
+    bool "Power off below a battery voltage"
+    default y if SHIELD_THIRZY
+    select SENSOR
+    select ZMK_PM_SOFT_OFF
+    select ZMK_LOW_PRIORITY_WORK_QUEUE
+    help
+      On battery power below THIRZY_BATTERY_CUTOFF_MV: every column low,
+      the LEDs to software shutdown, then System OFF. Reset, the power
+      switch or USB power wakes the board.
+
+config THIRZY_BATTERY_CUTOFF_MV
+    int "Cutoff voltage (mV)"
+    default 3400
+    depends on THIRZY_BATTERY_CUTOFF
+
+module = THIRZY
+module-str = thirzy
+source "subsys/logging/Kconfig.template.log_config"

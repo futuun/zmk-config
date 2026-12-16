@@ -1,0 +1,10 @@
+file_format: "1"
+id: thirzy
+name: Thirzy
+type: shield
+requires: [seeed_xiao]
+features:
+  - keys
+siblings:
+  - thirzy_left
+  - thirzy_right

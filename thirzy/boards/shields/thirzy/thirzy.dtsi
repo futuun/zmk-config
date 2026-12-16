@@ -1,0 +1,210 @@
+/*
+ * Thirzy rev 1: 36-key split with analog Hall-effect keys. Shared by both
+ * halves; thirzy_left/right.overlay add each half's pin map.
+ *
+ * Per half: 18 keys with a TMAG5253BA3 linear Hall sensor under each, read
+ * as 6 columns (sensor EN lines) x 3 rows (ADC inputs); a XIAO nRF52840
+ * Plus (board xiao_ble//zmk, its extra pads as raw gpio0/gpio1 pins); an
+ * IS31FL3733 LED driver for the 11 x 11 LED board. Wiring and the reasons
+ * behind it: notes/zmk-firmware-brief.md in the keyboard repo.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <dt-bindings/zmk/matrix_transform.h>
+#include <physical_layouts.dtsi>
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+        zmk,physical-layout = &physical_layout0;
+    };
+
+    /*
+     * Per half: rows 0-2 = ROW1-3 (ROW1 at the top), columns 0-5 = COL1-6
+     * from the pinky in, COL6 = the thumbs (K16 nearest the index column,
+     * K18 innermost). The right half's columns come in at 6.
+     *
+     * Key positions:
+     *    0  1  2  3  4      5  6  7  8  9
+     *   10 11 12 13 14     15 16 17 18 19
+     *   20 21 22 23 24     25 26 27 28 29
+     *         30 31 32     33 34 35
+     */
+    default_transform: keymap_transform_0 {
+        compatible = "zmk,matrix-transform";
+        columns = <12>;
+        rows = <3>;
+        map = <
+            RC(0,0) RC(0,1) RC(0,2) RC(0,3) RC(0,4)     RC(0,10) RC(0,9)  RC(0,8) RC(0,7) RC(0,6)
+            RC(1,0) RC(1,1) RC(1,2) RC(1,3) RC(1,4)     RC(1,10) RC(1,9)  RC(1,8) RC(1,7) RC(1,6)
+            RC(2,0) RC(2,1) RC(2,2) RC(2,3) RC(2,4)     RC(2,10) RC(2,9)  RC(2,8) RC(2,7) RC(2,6)
+                            RC(0,5) RC(1,5) RC(2,5)     RC(2,11) RC(1,11) RC(0,11)
+        >;
+    };
+
+    /*
+     * 1u = 18 mm. From the K1-K18 footprints of the right-hand board,
+     * mirrored for the left; the gap between the halves is arbitrary.
+     * Rotation in centi-degrees, clockwise-positive as in KLE.
+     */
+    physical_layout0: physical_layout_0 {
+        compatible = "zmk,physical-layout";
+        display-name = "Default";
+        transform = <&default_transform>;
+
+        keys  //                     w   h     x    y       r   rx   ry
+            = <&key_physical_attrs 100 100     0  100       0    0    0>  //  0 L K1  COL1 ROW1
+            , <&key_physical_attrs 100 100   100   33       0    0    0>  //  1 L K4  COL2 ROW1
+            , <&key_physical_attrs 100 100   200    0       0    0    0>  //  2 L K7  COL3 ROW1
+            , <&key_physical_attrs 100 100   300   33       0    0    0>  //  3 L K10 COL4 ROW1
+            , <&key_physical_attrs 100 100   400   33       0    0    0>  //  4 L K13 COL5 ROW1
+            , <&key_physical_attrs 100 100   797   33       0    0    0>  //  5 R K13 COL5 ROW1
+            , <&key_physical_attrs 100 100   897   33       0    0    0>  //  6 R K10 COL4 ROW1
+            , <&key_physical_attrs 100 100   997    0       0    0    0>  //  7 R K7  COL3 ROW1
+            , <&key_physical_attrs 100 100  1097   33       0    0    0>  //  8 R K4  COL2 ROW1
+            , <&key_physical_attrs 100 100  1197  100       0    0    0>  //  9 R K1  COL1 ROW1
+            , <&key_physical_attrs 100 100     0  200       0    0    0>  // 10 L K2  COL1 ROW2
+            , <&key_physical_attrs 100 100   100  133       0    0    0>  // 11 L K5  COL2 ROW2
+            , <&key_physical_attrs 100 100   200  100       0    0    0>  // 12 L K8  COL3 ROW2
+            , <&key_physical_attrs 100 100   300  133       0    0    0>  // 13 L K11 COL4 ROW2
+            , <&key_physical_attrs 100 100   400  133       0    0    0>  // 14 L K14 COL5 ROW2
+            , <&key_physical_attrs 100 100   797  133       0    0    0>  // 15 R K14 COL5 ROW2
+            , <&key_physical_attrs 100 100   897  133       0    0    0>  // 16 R K11 COL4 ROW2
+            , <&key_physical_attrs 100 100   997  100       0    0    0>  // 17 R K8  COL3 ROW2
+            , <&key_physical_attrs 100 100  1097  133       0    0    0>  // 18 R K5  COL2 ROW2
+            , <&key_physical_attrs 100 100  1197  200       0    0    0>  // 19 R K2  COL1 ROW2
+            , <&key_physical_attrs 100 100     0  300       0    0    0>  // 20 L K3  COL1 ROW3
+            , <&key_physical_attrs 100 100   100  233       0    0    0>  // 21 L K6  COL2 ROW3
+            , <&key_physical_attrs 100 100   200  200       0    0    0>  // 22 L K9  COL3 ROW3
+            , <&key_physical_attrs 100 100   300  233       0    0    0>  // 23 L K12 COL4 ROW3
+            , <&key_physical_attrs 100 100   400  233       0    0    0>  // 24 L K15 COL5 ROW3
+            , <&key_physical_attrs 100 100   797  233       0    0    0>  // 25 R K15 COL5 ROW3
+            , <&key_physical_attrs 100 100   897  233       0    0    0>  // 26 R K12 COL4 ROW3
+            , <&key_physical_attrs 100 100   997  200       0    0    0>  // 27 R K9  COL3 ROW3
+            , <&key_physical_attrs 100 100  1097  233       0    0    0>  // 28 R K6  COL2 ROW3
+            , <&key_physical_attrs 100 100  1197  300       0    0    0>  // 29 R K3  COL1 ROW3
+            , <&key_physical_attrs 100 100   325  363    3000  375  413>  // 30 L K16 COL6 ROW1
+            , <&key_physical_attrs 100 100   412  413    3000  462  463>  // 31 L K17 COL6 ROW2
+            , <&key_physical_attrs 100 100   498  463    3000  548  513>  // 32 L K18 COL6 ROW3
+            , <&key_physical_attrs 100 100   698  463 (-3000)  748  513>  // 33 R K18 COL6 ROW3
+            , <&key_physical_attrs 100 100   785  413 (-3000)  835  463>  // 34 R K17 COL6 ROW2
+            , <&key_physical_attrs 100 100   872  363 (-3000)  922  413>  // 35 R K16 COL6 ROW1
+            ;
+    };
+
+    /*
+     * Column EN lines (col-gpios) come from each half's overlay. Key feel
+     * (actuation depth, hysteresis) is set in the keymap.
+     */
+    kscan0: kscan {
+        compatible = "thirzy,kscan-hall-matrix";
+        io-channels = <&adc 1>, <&adc 2>, <&adc 3>;
+        settle-us = <50>;
+    };
+
+    behaviors {
+        /* Node name kept to 8 characters: ZMK's split runs it by name */
+        hall_cal: hallcal {
+            compatible = "thirzy,behavior-hall-recalibrate";
+            #binding-cells = <0>;
+            display-name = "Recalibrate keys";
+        };
+    };
+};
+
+/*
+ * Rows, the same pins on both halves. VDD/4 reference with 1/4 gain makes
+ * the full scale VDD, which also feeds the sensors: readings stay put as
+ * the cell sags, and zero field (VCC/2) reads 2048. 12 bits: one count is
+ * ~0.8 mV, ~0.054 mT. Channel 0 belongs to ZMK's battery driver (AIN7).
+ */
+&adc {
+    #address-cells = <1>;
+    #size-cells = <0>;
+
+    channel@1 {
+        reg = <1>;
+        zephyr,gain = "ADC_GAIN_1_4";
+        zephyr,reference = "ADC_REF_VDD_1_4";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
+        zephyr,input-positive = <NRF_SAADC_AIN0>; // ROW1: D0, P0.02
+        zephyr,resolution = <12>;
+    };
+
+    channel@2 {
+        reg = <2>;
+        zephyr,gain = "ADC_GAIN_1_4";
+        zephyr,reference = "ADC_REF_VDD_1_4";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
+        zephyr,input-positive = <NRF_SAADC_AIN1>; // ROW2: D1, P0.03
+        zephyr,resolution = <12>;
+    };
+
+    channel@3 {
+        reg = <3>;
+        zephyr,gain = "ADC_GAIN_1_4";
+        zephyr,reference = "ADC_REF_VDD_1_4";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
+        zephyr,input-positive = <NRF_SAADC_AIN4>; // ROW3: D2, P0.28
+        zephyr,resolution = <12>;
+    };
+};
+
+/*
+ * xiao_ble defaults that collide with this board: D8-D10 (P1.13-P1.15)
+ * carry columns and I2C on both halves, never SPI. D6/D7 (P1.11/P1.12) are
+ * columns too, so the UART there stays off; ZMK's board file already
+ * disables it.
+ */
+&xiao_spi {
+    status = "disabled";
+};
+
+/*
+ * LED driver at 0x50 (ADDR1/2 to GND), 4.7k pull-ups on the board. The
+ * right half uses xiao_i2c's default pins (D4/D5); the left half moves it.
+ * LED_EN (led-en-gpios) comes from each half's overlay.
+ */
+&xiao_i2c {
+    status = "okay";
+    clock-frequency = <I2C_BITRATE_FAST>;
+
+    led_matrix: led-matrix@50 {
+        compatible = "thirzy,led-matrix";
+        reg = <0x50>;
+    };
+};
+
+/*
+ * Battery divider (1M/510k on P0.31): kept on. Seeed warns P0.14 must be
+ * low while charging, and ZMK's driver would let go of it between samples.
+ * Costs ~2.8 uA.
+ */
+&vbatt {
+    /delete-property/ power-gpios;
+};
+
+&gpio0 {
+    vbat-enable {
+        gpio-hog;
+        gpios = <14 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "VBAT_EN";
+    };
+
+    /*
+     * Charge current: P0.13 low = 100 mA (high or floating = 50 mA). The
+     * charger stops after a fixed ~10 h, so a plug-in tops up ~1.1 Ah
+     * instead of ~0.5 Ah.
+     */
+    charge-current {
+        gpio-hog;
+        gpios = <13 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "HICHG";
+    };
+};

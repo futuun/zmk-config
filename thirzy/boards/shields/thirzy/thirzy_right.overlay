@@ -1,0 +1,33 @@
+/*
+ * Thirzy right half: split peripheral.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "thirzy.dtsi"
+
+&default_transform {
+    col-offset = <6>;
+};
+
+&kscan0 {
+    col-gpios
+        = <&gpio0 29 GPIO_ACTIVE_HIGH> // COL1: pad 4, D3
+        , <&gpio1 11 GPIO_ACTIVE_HIGH> // COL2: pad 7, D6
+        , <&gpio1 12 GPIO_ACTIVE_HIGH> // COL3: pad 8, D7
+        , <&gpio1 13 GPIO_ACTIVE_HIGH> // COL4: pad 9, D8
+        , <&gpio1 14 GPIO_ACTIVE_HIGH> // COL5: pad 10, D9
+        , <&gpio1 15 GPIO_ACTIVE_HIGH> // COL6: pad 11, D10 (thumbs)
+        ;
+};
+
+/* I2C on xiao_i2c's own pins: SDA = D4 (P0.04), SCL = D5 (P0.05) */
+
+/* LED switch: pad 17, P1.01. Edges through GPIO sense, no GPIOTE channel */
+&led_matrix {
+    led-en-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
+};
+
+&gpio1 {
+    sense-edge-mask = <(1 << 1)>;
+};

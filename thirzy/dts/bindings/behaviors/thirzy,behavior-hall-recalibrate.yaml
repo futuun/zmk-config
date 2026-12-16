@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Recalibrates the Hall-effect keys on both halves: forgets every learned
+  bottom-out and measures the released keys' rest readings again, shortly
+  after the key is let go. Press each key down fully once afterwards.
+
+  Runs on every split part, so its node name must fit ZMK's split behavior
+  name (8 characters).
+
+compatible: "thirzy,behavior-hall-recalibrate"
+
+include: zero_param.yaml
