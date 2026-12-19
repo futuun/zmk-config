@@ -1,0 +1,10 @@
+# Thirzy hardware: the shield, the Hall-effect key scan driver and the
+# board-level features. build.sh hands this directory to ZMK as an extra
+# module (ZMK_EXTRA_MODULES).
+name: thirzy
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    board_root: .
+    dts_root: .

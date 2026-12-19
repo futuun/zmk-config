@@ -3,11 +3,12 @@
 ZMK module for the Thirzy, the 36-key Hall-effect split (rev 1): the shield,
 the key scan driver, the LED driver and the low-battery cutoff. Keymap and
 preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
-`thirzy_left.conf`). How the boards are wired, and why:
+`thirzy_right.conf`). How the boards are wired, and why:
 `notes/zmk-firmware-brief.md` in the keyboard repo.
 
-The left half is the split central and pairs with the Mac as "Thirzy". The
-right half is a peripheral.
+The right half is the split central and pairs with the Mac as "Thirzy";
+the mouse keys are on it, so their behaviors run where the keymap does. The
+left half is a peripheral.
 
 ## Build and flash
 
@@ -17,6 +18,11 @@ right half is a peripheral.
                            # or use &bootloader on that half's SYSTEM layer
 thirzy/tests/hall_keys/run.sh   # key logic against simulated switches, on the Mac
 ```
+
+To forget pairings and calibration (after swapping which half is central, or
+when the halves won't pair): `./build.sh wipe`, flash both halves with
+`./flash.sh left wipe` / `right wipe`, let them boot once, then flash the
+normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 
 ## Files
 
@@ -28,6 +34,7 @@ thirzy/tests/hall_keys/run.sh   # key logic against simulated switches, on the M
 | `drivers/led_matrix.c` | IS31FL3733: kept in software shutdown, follows the LED switch |
 | `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, LEDs off, System OFF |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
+| `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 
 ## Key feel
@@ -43,6 +50,16 @@ Jade Pro through 1.6 mm FR4). In the simulation, a real distance of 7.4 or
 8.2 mm moves the actuation point by about ±0.1 mm. The bench will tell how
 well it fits the Jade Max.
 
+## Mouse
+
+`&amv` moves the cursor and `&asc` scrolls while a key is held, faster the
+deeper it goes: 10% of full speed at the actuation depth, full speed 0.2 mm
+above bottom-out. Full speeds are the `AMV_MAX` / `ASC_MAX` defines in
+`config/thirzy.keymap` (FUNCTION layer); the curve is in
+`dts/bindings/input/thirzy,analog-mouse.yaml`. Each runs on the half its key
+is on; the left half's movement would reach the right over a
+`zmk,input-split`.
+
 ## Calibration
 
 It runs by itself:
@@ -53,13 +70,13 @@ It runs by itself:
   move it.
 - **Bottom-out**: learned from the deepest press and saved to flash (once,
   60 s after it changes). Until a key has been pressed down fully once, it
-  presses a little early (about 1.75 mm), never late.
+  presses a little early (about 1.5 mm), never late.
 - **Polarity**: from which side of zero field a released key reads, so
   either magnet orientation works.
 - **`&hall_cal`** (SYSTEM layer): forgets every bottom-out and measures rest
   again, on both halves, 0.5 s after the key is let go. Press every key down
   fully once afterwards. Use it after changing switches or the case. The
-  settings_reset firmware forgets them too, along with the pairings.
+  wipe firmware forgets them too, along with the pairings.
 
 A sensor that reads ~0 V (missing, dead, or a broken EN line) never presses,
 and gets logged.

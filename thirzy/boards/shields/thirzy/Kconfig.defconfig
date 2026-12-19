@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 
-# Left half: split central, talks to the host
-if SHIELD_THIRZY_LEFT
+# Right half: split central, talks to the host. The mouse keys are on the
+# right, so their behaviors run where the keymap does.
+if SHIELD_THIRZY_RIGHT
 
 config ZMK_SPLIT_ROLE_CENTRAL
     default y
 
-endif # SHIELD_THIRZY_LEFT
+endif # SHIELD_THIRZY_RIGHT
 
 if SHIELD_THIRZY
 

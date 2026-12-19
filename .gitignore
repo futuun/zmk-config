@@ -5,7 +5,7 @@
 # west workspace (west init -l config && west update)
 .west/
 zmk/
-zephyr/
+/zephyr/
 modules/
 zmk-unicode/
 # Kyria's trackpoint driver: out of west.yml, still on disk

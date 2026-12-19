@@ -1,5 +1,5 @@
 /*
- * Thirzy right half: split peripheral.
+ * Thirzy right half: split central, talks to the host.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -30,4 +30,21 @@
 
 &gpio1 {
     sense-edge-mask = <(1 << 1)>;
+};
+
+/* Mouse movement to the host: this half's own, and the left half's */
+&mouse_split {
+    status = "okay";
+};
+
+/ {
+    analog_mouse_listener {
+        compatible = "zmk,input-listener";
+        device = <&analog_mouse>;
+    };
+
+    mouse_split_listener {
+        compatible = "zmk,input-listener";
+        device = <&mouse_split>;
+    };
 };

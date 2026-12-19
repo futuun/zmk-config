@@ -27,6 +27,19 @@
 #define SCRL_TICK_LEFT  MOVE_X(-50)
 #define SCRL_TICK_RIGHT MOVE_X(50)
 
+// Mouse keys (FUNCTION layer): speeds at full depth, in units per second.
+// Slower near the actuation depth (thirzy/dts/bindings/input/thirzy,analog-mouse.yaml)
+#define AMV_MAX 1200
+#define ASC_MAX 25
+#define AMV_UP    MOVE_Y(-AMV_MAX)
+#define AMV_DOWN  MOVE_Y(AMV_MAX)
+#define AMV_LEFT  MOVE_X(-AMV_MAX)
+#define AMV_RIGHT MOVE_X(AMV_MAX)
+#define ASC_UP    MOVE_Y(ASC_MAX)
+#define ASC_DOWN  MOVE_Y(-ASC_MAX)
+#define ASC_LEFT  MOVE_X(-ASC_MAX)
+#define ASC_RIGHT MOVE_X(ASC_MAX)
+
 // Key positions:
 //    0  1  2  3  4      5  6  7  8  9
 //   10 11 12 13 14     15 16 17 18 19
@@ -265,10 +278,10 @@
             display-name = "FUNCTION";
 
             bindings = <
-                &kp F1        &kp F2       &kp F3       &kp F4        &mkp RCLK   &kp C_VOL_UP &scrlk_right 0 0 &scrlk_up 0 0 &scrlk_down 0 0 &scrlk_left 0 0
-                &hml LCTRL F5 &hml LALT F6 &hml LGUI F7 &hml LSHFT F8 &mkp LCLK   &kp C_VOL_DN &kp LEFT         &kp DOWN      &kp UP          &kp RIGHT
-                &kp F9        &kp F10      &kp F11      &kp F12       &to 3       &kp C_MUTE   &kp C_PREV       &kp C_PP      &to 4           &kp C_NEXT
-                                           &ack         &to 1         &blank      &erase       &to 0            &quote
+                &to 4      &kp C_PREV &kp C_PP   &kp C_NEXT &kp C_VOL_UP    &none   &asc ASC_RIGHT &asc ASC_UP   &asc ASC_DOWN &asc ASC_LEFT
+                &to 3      &mkp MCLK  &mkp RCLK  &mkp LCLK  &kp C_VOL_DN    &none   &amv AMV_LEFT  &amv AMV_DOWN &amv AMV_UP   &amv AMV_RIGHT
+                &kp LCTRL  &kp LALT   &kp LGUI   &kp LSHFT  &kp C_MUTE      &none   &kp LEFT       &kp DOWN      &kp UP        &kp RIGHT
+                                      &ack       &to 0      &blank          &erase  &to 0          &quote
             >;
         };
 

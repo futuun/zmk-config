@@ -22,7 +22,7 @@
 #define ACTUATION_UM 2000
 #define HYSTERESIS_UM 200
 #define ZERO_FIELD 2048
-#define RANGE_MIN 600
+#define RANGE_MIN 450
 #define RANGE_MAX 1200
 
 #define KEYS 18

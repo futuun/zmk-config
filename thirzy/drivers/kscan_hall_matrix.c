@@ -101,6 +101,13 @@ static const struct gpio_dt_spec cols[] = {
 static const struct adc_dt_spec rows[] = {
     DT_FOREACH_PROP_ELEM_SEP(NODE, io_channels, ROW_ADC, (, ))};
 
+/* Keymap position to key on this half: the layout's RC(row, col), minus this half's offsets */
+#define TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
+static const uint32_t transform_map[] = DT_PROP(TRANSFORM, map);
+
+/* Depth in um of each pressed key, 0 otherwise. Read without the lock */
+static atomic_t depth_um[KEYS];
+
 static void report(struct hall_keys *hk, int k, bool pressed);
 #if IS_ENABLED(CONFIG_SETTINGS)
 static void schedule_save(struct hall_keys *hk);
@@ -259,6 +266,36 @@ static int measure_rest(void) {
 }
 
 void thirzy_hall_matrix_recalibrate(void) { atomic_set(&hall.recalibrate, 1); }
+
+int thirzy_hall_matrix_position_depth_um(uint32_t position) {
+    if (position >= ARRAY_SIZE(transform_map)) {
+        return -1;
+    }
+
+    int row = (int)(transform_map[position] >> 8) - DT_PROP(TRANSFORM, row_offset);
+    int col = (int)(transform_map[position] & 0xff) - DT_PROP(TRANSFORM, col_offset);
+
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) {
+        return -1;
+    }
+    return atomic_get(&depth_um[KEY_INDEX(row, col)]);
+}
+
+/*
+ * Called with the lock held, before the scan's presses go out: ZMK handles a
+ * press at once, on a higher-priority thread, and &amv reads its depth then.
+ * Keys above their release depth count as 0.
+ */
+static void update_depths(void) {
+    for (int k = 0; k < KEYS; k++) {
+        const struct hall_key *key = &key_state[k];
+        int32_t d = key->dir * ((int32_t)hall.raw[k] - key->rest);
+
+        atomic_set(&depth_um[k], !key->dead && d > key->release_at
+                                     ? hall_depth_um(key, hall.raw[k], MAGNET_UM, TRAVEL_UM)
+                                     : 0);
+    }
+}
 
 static void recalibrate(void) {
     k_sleep(K_MSEC(RECALIBRATE_DELAY_MS));
@@ -550,6 +587,7 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 
         err = scan();
         if (!err) {
+            update_depths();
             any_down = hall_keys_process(&hall.keys, hall.raw, now);
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
             dump_readings(now);

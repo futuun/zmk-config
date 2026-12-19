@@ -60,6 +60,18 @@ config THIRZY_BEHAVIOR_HALL_RECALIBRATE
     depends on DT_HAS_THIRZY_BEHAVIOR_HALL_RECALIBRATE_ENABLED
     depends on KSCAN_HALL_MATRIX
 
+config THIRZY_ANALOG_MOUSE
+    bool
+    default y
+    depends on DT_HAS_THIRZY_ANALOG_MOUSE_ENABLED
+    depends on KSCAN_HALL_MATRIX && INPUT
+
+config THIRZY_BEHAVIOR_ANALOG_MOUSE
+    bool
+    default y
+    depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_MOUSE_ENABLED
+    depends on THIRZY_ANALOG_MOUSE
+
 config THIRZY_LED_MATRIX
     bool "Thirzy LED matrix (IS31FL3733)"
     default y

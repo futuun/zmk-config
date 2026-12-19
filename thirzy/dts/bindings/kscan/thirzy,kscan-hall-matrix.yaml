@@ -95,12 +95,13 @@ properties:
 
   range-min:
     type: int
-    default: 600
+    default: 450
     description: |
       Reading change from rest to bottom-out (ADC counts) assumed for a key
       that hasn't been pressed down fully yet. Keep it below every key's
       real range: such a key then presses a little early, never late. Rev 1
-      with Jade Max measured 717-792.
+      with Jade Max measured 717-792 with taped switches, 603-648 in the
+      case.
 
   range-max:
     type: int

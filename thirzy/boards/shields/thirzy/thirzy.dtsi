@@ -16,6 +16,7 @@
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/adc/nrf-saadc.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
     chosen {
@@ -106,12 +107,46 @@
         settle-us = <50>;
     };
 
+    /* Cursor and scroll speed from key depth, for &amv and &asc */
+    analog_mouse: analog_mouse {
+        compatible = "thirzy,analog-mouse";
+    };
+
+    /* Node names kept to 8 characters: ZMK's split runs these by name */
     behaviors {
-        /* Node name kept to 8 characters: ZMK's split runs it by name */
         hall_cal: hallcal {
             compatible = "thirzy,behavior-hall-recalibrate";
             #binding-cells = <0>;
             display-name = "Recalibrate keys";
+        };
+
+        amv: amv {
+            compatible = "thirzy,behavior-analog-mouse";
+            #binding-cells = <1>;
+            x-input-code = <INPUT_REL_X>;
+            y-input-code = <INPUT_REL_Y>;
+            display-name = "Analog mouse move";
+        };
+
+        asc: asc {
+            compatible = "thirzy,behavior-analog-mouse";
+            #binding-cells = <1>;
+            x-input-code = <INPUT_REL_HWHEEL>;
+            y-input-code = <INPUT_REL_WHEEL>;
+            display-name = "Analog scroll";
+        };
+    };
+
+    /* The peripheral half's mouse movement, carried to the central; enabled per half */
+    split_inputs {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        /* Not reg 0: ZMK's central never counts an input split at 0 as found */
+        mouse_split: mouse_split@1 {
+            compatible = "zmk,input-split";
+            reg = <1>;
+            status = "disabled";
         };
     };
 };

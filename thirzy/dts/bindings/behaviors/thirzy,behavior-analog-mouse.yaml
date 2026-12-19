@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Moves the cursor (&amv) or scrolls (&asc) while held, faster the deeper the
+  key is pressed (thirzy,analog-mouse). The parameter is the speed at full
+  depth in units per second, packed like ZMK's &mmv/&msc: MOVE_X(x) +
+  MOVE_Y(y).
+
+  Runs on the half the key is on, so its node name must fit ZMK's split
+  behavior name (8 characters).
+
+compatible: "thirzy,behavior-analog-mouse"
+
+include: one_param.yaml
+
+properties:
+  x-input-code:
+    type: int
+    required: true
+
+  y-input-code:
+    type: int
+    required: true

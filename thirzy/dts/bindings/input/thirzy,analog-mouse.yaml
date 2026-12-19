@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Cursor movement and scrolling from key depth, driven by &amv/&asc
+  (thirzy,behavior-analog-mouse). Speed starts at min-speed-percent at
+  start-um and rises with the square of depth to full at full-speed-um.
+
+compatible: "thirzy,analog-mouse"
+
+properties:
+  period-ms:
+    type: int
+    default: 10
+    description: How often movement goes out while a key is held.
+
+  start-um:
+    type: int
+    description: Depth of the slowest speed. Defaults to the kscan's actuation-um.
+
+  full-speed-um:
+    type: int
+    description: Depth of full speed. Defaults to 0.2 mm above the kscan's travel-um.
+
+  min-speed-percent:
+    type: int
+    default: 10
+    description: Speed at start-um, as a share of full speed.
