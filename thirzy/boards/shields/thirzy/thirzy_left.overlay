@@ -48,9 +48,3 @@
 &gpio1 {
     sense-edge-mask = <(1 << 3)>;
 };
-
-/* Mouse movement from this half's keys goes to the right half */
-&mouse_split {
-    status = "okay";
-    device = <&analog_mouse>;
-};

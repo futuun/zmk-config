@@ -112,6 +112,14 @@
         compatible = "thirzy,analog-mouse";
     };
 
+    /* The XIAO's RGB LED as a status light, until the LED matrix can take over */
+    indicator {
+        compatible = "thirzy,indicator";
+        red-gpios = <&gpio0 26 GPIO_ACTIVE_LOW>;
+        green-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
+        blue-gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+    };
+
     /* Node names kept to 8 characters: ZMK's split runs these by name */
     behaviors {
         hall_cal: hallcal {
@@ -134,19 +142,6 @@
             x-input-code = <INPUT_REL_HWHEEL>;
             y-input-code = <INPUT_REL_WHEEL>;
             display-name = "Analog scroll";
-        };
-    };
-
-    /* The peripheral half's mouse movement, carried to the central; enabled per half */
-    split_inputs {
-        #address-cells = <1>;
-        #size-cells = <0>;
-
-        /* Not reg 0: ZMK's central never counts an input split at 0 as found */
-        mouse_split: mouse_split@1 {
-            compatible = "zmk,input-split";
-            reg = <1>;
-            status = "disabled";
         };
     };
 };

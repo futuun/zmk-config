@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Status light: an RGB LED as three plain LEDs on GPIOs, like the XIAO's
+  own. What it shows is in include/thirzy/indicator.h.
+
+compatible: "thirzy,indicator"
+
+properties:
+  red-gpios:
+    type: phandle-array
+    required: true
+
+  green-gpios:
+    type: phandle-array
+    required: true
+
+  blue-gpios:
+    type: phandle-array
+    required: true

@@ -2,9 +2,8 @@
 # Build the firmware locally and collect the .uf2 files into ./firmware/
 #
 #   ./build.sh          both halves and settings_reset
-#   ./build.sh debug    both halves with USB logging and the key-scan
-#                       bring-up aids (readings every second, settle sweep
-#                       10 s after boot), as *_debug.uf2.
+#   ./build.sh debug    both halves with USB logging, and every 10 s the key
+#                       readings, calibration and scan timing, as *_debug.uf2.
 #                       Read them with: tio /dev/tty.usbmodem*
 #   ./build.sh wipe     both halves that erase their settings (pairings,
 #                       calibration) at every boot, as *_wipe.uf2. Flash,
@@ -34,9 +33,11 @@ case "${1-}" in
         TARGETS=(thirzy_left thirzy_right)
         SUFFIX=_debug
         SNIPPETS=(-S zmk-usb-logging)
+        # Every 10 s: more often, USB logging itself delays the scan. ZMK's own
+        # debug messages drown the key readings; drop the last line for them
         EXTRA_CONFIG=(
-            -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=1000
-            -DCONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP=y
+            -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
+            -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
     wipe)

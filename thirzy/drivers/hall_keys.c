@@ -24,25 +24,33 @@ void hall_log(char level, const char *fmt, ...);
 /* A dead key counts as back once it reads this much */
 #define DEAD_RECOVER 240
 
-/* A released key this close to zero field has probably no switch on it */
+/*
+ * A released key this close to zero field has no switch on it (rev 1 reads
+ * 103-158 from zero field at rest). It stays silent until a switch is held
+ * down on it for SWITCH_HOLD_MS and let go. Without this, rest would follow
+ * the reading down while the switch is out, and the key would press almost
+ * at once, or stay pressed, when it comes back.
+ */
 #define NO_MAGNET_BAND 40
+#define SWITCH_HOLD_MS 3000
 
 /*
  * Rest tracking. A released key whose readings stay within STILL_BAND of
- * their average has settled (rev 1 measured 10-19 counts of noise peak to
- * peak over a second at rest):
- * - below rest, rest was wrong (drift, or the key was held while rest was
- *   measured): rest moves there after STILL_MS, or after STILL_FAST_MS when
- *   it is off by more than a quarter of the range
- * - a little above rest is drift: rest follows, DRIFT_STEP per STILL_MS
- * - further above is a finger resting on the key: rest stays put, or the
- *   key would get harder to press the longer a finger rests on it
+ * their average for STILL_MS has settled (rev 1 measured 10-19 counts of
+ * noise peak to peak over a second at rest). Only slow drift moves rest:
+ * within DRIFT_MAX below it, rest follows at once; within DRIFT_MAX above
+ * it, DRIFT_STEP at a time, since that may be a finger resting lightly on
+ * the key. Anything further is not drift: a finger resting part-way down,
+ * or a magnet or a flexing plate pulling the reading down for a while.
+ * So a key held while a half starts or recalibrates keeps a wrong rest.
  */
 #define STILL_BAND 16
 #define STILL_MS 5000
-#define STILL_FAST_MS 300
 #define DRIFT_MAX 16
 #define DRIFT_STEP 4
+
+/* Settling time for a switch going out or coming back */
+#define STILL_FAST_MS 300
 
 /* Range learning skips growth smaller than this (noise at bottom-out)... */
 #define RANGE_STEP 3
@@ -100,8 +108,27 @@ static void update_thresholds(const struct hall_keys *hk, struct hall_key *key) 
 static void still_reset(struct hall_key *key, int32_t raw, int64_t now) {
     key->still_ref = raw;
     key->still_sum = 0;
+    key->still_sq = 0;
     key->still_n = 0;
     key->still_since = now;
+}
+
+static void still_add(struct hall_key *key, int32_t raw) {
+    key->still_sum += raw;
+    key->still_sq += (int64_t)raw * raw;
+    key->still_n++;
+}
+
+/* Standard deviation of the readings in the still window, in tenths of a count */
+static int32_t still_sigma10(const struct hall_key *key) {
+    int64_t n = key->still_n;
+    int64_t var100 = (n * key->still_sq - (int64_t)key->still_sum * key->still_sum) * 100 / (n * n);
+    int32_t s = 0;
+
+    while ((int64_t)(s + 1) * (s + 1) <= var100) {
+        s++;
+    }
+    return s;
 }
 
 static void set_rest(const struct hall_keys *hk, struct hall_key *key, int32_t rest, int64_t now) {
@@ -111,38 +138,14 @@ static void set_rest(const struct hall_keys *hk, struct hall_key *key, int32_t r
     still_reset(key, rest, now);
 }
 
-void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
-    struct hall_key *key = &hk->keys[k];
-
-    key->dead = rest < HALL_DEAD_BELOW;
-    set_rest(hk, key, rest, now);
-    key->range = hk->config->range_min;
-    key->learned = false;
-    update_thresholds(hk, key);
-
-    if (key->dead) {
-        LOG_WRN("K%d: reads %d, no sensor output (missing sensor or column EN?)", k + 1, rest);
-    } else if (abs(rest - hk->config->zero_field) < NO_MAGNET_BAND) {
-        LOG_WRN("K%d: rest %d is %d from zero field: no switch on it?", k + 1, rest,
-                rest - hk->config->zero_field);
-    }
+static bool near_zero_field(const struct hall_keys *hk, int32_t raw) {
+    return abs(raw - hk->config->zero_field) < NO_MAGNET_BAND;
 }
 
-void hall_key_forget_range(struct hall_keys *hk, int k) {
-    struct hall_key *key = &hk->keys[k];
-
-    key->range = hk->config->range_min;
-    key->learned = false;
-    update_thresholds(hk, key);
-}
-
-void hall_key_set_range(struct hall_keys *hk, int k, uint16_t range) {
-    struct hall_key *key = &hk->keys[k];
-
-    key->range = max32(min32(range, hk->config->range_max), hk->config->range_min);
-    key->saved_range = key->range;
-    key->learned = true;
-    update_thresholds(hk, key);
+static void set_no_switch(struct hall_key *key) {
+    key->no_switch = true;
+    key->holding = false;
+    key->held_long = false;
 }
 
 static void report(struct hall_keys *hk, int k, bool pressed, int64_t now) {
@@ -154,6 +157,46 @@ static void report(struct hall_keys *hk, int k, bool pressed, int64_t now) {
     if (hk->report) {
         hk->report(hk, k, pressed);
     }
+}
+
+static void notify(struct hall_keys *hk, int k, enum hall_event event) {
+    if (hk->notify) {
+        hk->notify(hk, k, event);
+    }
+}
+
+void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
+    struct hall_key *key = &hk->keys[k];
+
+    if (key->pressed) {
+        report(hk, k, false, now);
+    }
+
+    key->dead = rest < HALL_DEAD_BELOW;
+    set_rest(hk, key, rest, now);
+    key->range = hk->config->range_min;
+    key->learned = false;
+    key->grew = false;
+    update_thresholds(hk, key);
+    key->no_switch = false;
+
+    if (key->dead) {
+        LOG_WRN("K%d: reads %d, no sensor output (missing sensor or column EN?)", k + 1, rest);
+    } else if (near_zero_field(hk, rest)) {
+        set_no_switch(key);
+        LOG_WRN("K%d: rest %d is %d from zero field: no switch", k + 1, rest,
+                rest - hk->config->zero_field);
+        notify(hk, k, HALL_SWITCH_OUT);
+    }
+}
+
+void hall_key_set_range(struct hall_keys *hk, int k, uint16_t range) {
+    struct hall_key *key = &hk->keys[k];
+
+    key->range = max32(min32(range, hk->config->range_max), hk->config->range_min);
+    key->saved_range = key->range;
+    key->learned = true;
+    update_thresholds(hk, key);
 }
 
 /* Whether the key's sensor is silent this scan */
@@ -184,13 +227,6 @@ static bool key_dead(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     return true;
 }
 
-static void move_rest(struct hall_key *key, int k, int32_t rest) {
-    if (abs(rest - key->rest) > STILL_BAND) {
-        LOG_INF("K%d: rest %d -> %d", k + 1, key->rest, rest);
-    }
-    key->rest = rest;
-}
-
 static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     struct hall_key *key = &hk->keys[k];
     int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
@@ -200,8 +236,7 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
         return;
     }
 
-    key->still_sum += raw;
-    key->still_n++;
+    still_add(key, raw);
 
     int64_t still_for = now - key->still_since;
     if (still_for < STILL_FAST_MS) {
@@ -211,17 +246,99 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     int32_t avg = key->still_sum / key->still_n;
     int32_t d_avg = key->dir * (avg - key->rest);
 
-    if (d_avg < -(int32_t)key->range / 4) {
-        move_rest(key, k, avg);
+    if (near_zero_field(hk, avg)) {
+        set_no_switch(key);
+        LOG_WRN("K%d: reads %d, zero field: switch out", k + 1, avg);
+        notify(hk, k, HALL_SWITCH_OUT);
     } else if (still_for < STILL_MS) {
         return;
-    } else if (d_avg < 0) {
-        move_rest(key, k, avg);
-    } else if (d_avg <= DRIFT_MAX) {
-        move_rest(key, k, key->rest + key->dir * min32(d_avg, DRIFT_STEP));
+    } else {
+        key->sigma10 = still_sigma10(key);
+        if (abs(d_avg) <= DRIFT_MAX) {
+            /* Down: all of it. Up: DRIFT_STEP at most */
+            key->rest += key->dir * min32(d_avg, DRIFT_STEP);
+        }
     }
 
     still_reset(key, raw, now);
+}
+
+/*
+ * A key with no switch: held down (range_min or more from zero field) for
+ * SWITCH_HOLD_MS, then let go, it takes the reading it settles at as rest,
+ * and the deepest one during the hold as its bottom-out.
+ */
+static void wait_for_switch(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
+    struct hall_key *key = &hk->keys[k];
+    const struct hall_keys_config *cfg = hk->config;
+    int32_t field = abs(raw - cfg->zero_field);
+
+    if (field >= cfg->range_min) {
+        if (!key->holding) {
+            key->holding = true;
+            key->held_long = false;
+            key->held_since = now;
+            key->held_peak = 0;
+            key->held_last = field;
+            notify(hk, k, HALL_HOLD);
+        }
+        /* Two scans in a row, as in learn_range */
+        key->held_peak = max32(key->held_peak, min32(field, key->held_last));
+        key->held_last = field;
+        if (!key->held_long && now - key->held_since >= SWITCH_HOLD_MS) {
+            key->held_long = true;
+            notify(hk, k, HALL_HOLD_LONG);
+        }
+        still_reset(key, raw, now);
+        return;
+    }
+
+    if (key->holding) {
+        key->holding = false;
+        if (!key->held_long) {
+            notify(hk, k, HALL_HOLD_SHORT);
+        }
+    }
+    if (!key->held_long) {
+        return;
+    }
+
+    int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
+
+    if (abs(raw - ref) > STILL_BAND) {
+        still_reset(key, raw, now);
+        return;
+    }
+
+    still_add(key, raw);
+    if (now - key->still_since < STILL_FAST_MS) {
+        return;
+    }
+
+    int32_t rest = key->still_sum / key->still_n;
+
+    if (near_zero_field(hk, rest)) {
+        /* Taken out again right after the hold */
+        key->held_long = false;
+        still_reset(key, raw, now);
+        notify(hk, k, HALL_STILL_OUT);
+        return;
+    }
+
+    key->no_switch = false;
+    key->held_long = false;
+    set_rest(hk, key, rest, now);
+    key->range = max32(min32(key->held_peak - abs(rest - cfg->zero_field), cfg->range_max),
+                       cfg->range_min);
+    key->learned = true;
+    update_thresholds(hk, key);
+    LOG_INF("K%d: switch in, rest %d, bottom-out %d, range %d", k + 1, rest,
+            rest + key->dir * key->range, key->range);
+    notify(hk, k, HALL_SWITCH_IN);
+
+    if (hk->save) {
+        hk->save(hk);
+    }
 }
 
 static void learn_range(struct hall_keys *hk, int k, int32_t d) {
@@ -234,10 +351,8 @@ static void learn_range(struct hall_keys *hk, int k, int32_t d) {
     }
 
     key->range = min32(deep, hk->config->range_max);
-    if (!key->learned) {
-        LOG_INF("K%d: bottom-out learned, range %d", k + 1, key->range);
-        key->learned = true;
-    }
+    key->learned = true;
+    key->grew = true;
     update_thresholds(hk, key);
 
     if (key->range >= key->saved_range + SAVE_STEP && hk->save) {
@@ -264,12 +379,22 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
             continue;
         }
 
+        if (key->no_switch) {
+            wait_for_switch(hk, k, r, now);
+            continue;
+        }
+
         int32_t d = key->dir * (r - key->rest);
 
         if (key->pressed) {
             if (d <= key->release_at) {
                 report(hk, k, false, now);
                 still_reset(key, r, now);
+                if (key->grew) {
+                    key->grew = false;
+                    LOG_INF("K%d: rest %d, bottom-out %d, range %d", k + 1, key->rest,
+                            key->rest + key->dir * key->range, key->range);
+                }
             } else {
                 learn_range(hk, k, d);
                 any_down = true;

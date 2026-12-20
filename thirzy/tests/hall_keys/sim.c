@@ -57,6 +57,9 @@ struct event {
 
 static struct event events[4096];
 static int n_events;
+/* Status light events: key and hall_event */
+static int notes[256][2];
+static int n_notes;
 static int saves;
 static int warnings;
 static int failures;
@@ -85,6 +88,28 @@ static void on_report(struct hall_keys *h, int k, bool pressed) {
 }
 
 static void on_save(struct hall_keys *h) { saves++; }
+
+static void on_notify(struct hall_keys *h, int k, enum hall_event e) {
+    if (n_notes < (int)(sizeof(notes) / sizeof(notes[0]))) {
+        notes[n_notes][0] = k;
+        notes[n_notes][1] = e;
+        n_notes++;
+    }
+}
+
+/* Key k's status light events as letters, in the order of enum hall_event */
+static const char *notes_of(int k) {
+    static char s[64];
+    int n = 0;
+
+    for (int i = 0; i < n_notes && n < (int)sizeof(s) - 1; i++) {
+        if (notes[i][0] == k) {
+            s[n++] = "OHLSIX"[notes[i][1]];
+        }
+    }
+    s[n] = '\0';
+    return s;
+}
 
 static void expect(bool ok, const char *fmt, ...) {
     va_list ap;
@@ -125,11 +150,8 @@ static void scan(void) {
 }
 
 /* Like the driver's measure_rest(): skip 8 scans, average 32 */
-static void boot(void) {
+static void measure_rest(void) {
     int32_t sum[KEYS] = {0};
-
-    memset(keys, 0, sizeof(keys));
-    hk.last_change = 0;
 
     for (int i = 0; i < 40; i++, now++) {
         for (int k = 0; k < KEYS; k++) {
@@ -143,13 +165,22 @@ static void boot(void) {
     }
 }
 
+static void boot(void) {
+    memset(keys, 0, sizeof(keys));
+    hk.last_change = 0;
+    measure_rest();
+}
+
+/* &hall_cal */
+static void recalibrate(void) { measure_rest(); }
+
 /* A fresh board: nominal keys, nothing learned */
 static void setup(const char *name) {
     printf("%s\n", name);
     srand(1);
     now = 0;
     scan_ms = 1;
-    n_events = saves = warnings = 0;
+    n_events = n_notes = saves = warnings = 0;
 
     for (int k = 0; k < KEYS; k++) {
         sim[k] = (struct sim_key){
@@ -169,6 +200,7 @@ static void setup(const char *name) {
         .count = KEYS,
         .report = on_report,
         .save = on_save,
+        .notify = on_notify,
     };
     boot();
 }
@@ -195,6 +227,14 @@ static void keystroke(int k) {
     idle_for(20);
     move(k, 0, 60);
     idle_for(50);
+}
+
+/* Held at the bottom for ms, then let go and left alone */
+static void hold_down(int k, int ms) {
+    move(k, TRAVEL_UM, 60);
+    idle_for(ms);
+    move(k, 0, 60);
+    idle_for(500);
 }
 
 /* Depths of the first press and release of key k since event `from` */
@@ -237,6 +277,14 @@ static void check_learned_keystroke(int k, double tolerance_um) {
     expect(found && fabs(release - (ACTUATION_UM - HYSTERESIS_UM)) <= tolerance_um,
            "K%d releases at %.0f um (want %d +- %.0f)", k + 1, release,
            ACTUATION_UM - HYSTERESIS_UM, tolerance_um);
+}
+
+static void test_noise_estimate(void) {
+    setup("Noise at rest: standard deviation per key");
+    sim[1].noise = 4;
+    idle_for(20000);
+    expect(abs(keys[0].sigma10 - 25) <= 2, "noise 2.5: sigma %.1f", keys[0].sigma10 / 10.0);
+    expect(abs(keys[1].sigma10 - 40) <= 4, "noise 4: sigma %.1f", keys[1].sigma10 / 10.0);
 }
 
 static void test_quiet_at_rest(void) {
@@ -335,24 +383,41 @@ static void test_resting_finger(void) {
 }
 
 static void test_held_at_boot(void) {
-    setup("A key held down at boot");
+    setup("A key held down at boot: never presses by itself, &hall_cal fixes it");
     sim[8].depth_um = TRAVEL_UM;
     boot();
     int from = n_events;
 
     move(8, 0, 80);
-    idle_for(400);
-    expect(count_events(8, from) == 0, "no events on letting go");
+    idle_for(6000);
+    keystroke(8);
+    expect(count_events(8, from) == 0, "no events, not even from a keystroke");
 
-    int32_t true_rest = lround(ZERO_FIELD + REST_FIELD);
-    expect(abs(keys[8].rest - true_rest) <= 4, "rest %d after 0.4 s (true %d)", keys[8].rest,
-           true_rest);
-
+    recalibrate();
     double press, release;
-    from = n_events;
     keystroke(8);
     expect(find(8, from, &press, &release) && press > 1400 && press <= ACTUATION_UM,
-           "next keystroke presses at %.0f um", press);
+           "after &hall_cal it presses at %.0f um", press);
+}
+
+static void test_rest_ignores_dips(void) {
+    setup("Readings pulled down for a while (magnet, flexing plate) don't move rest");
+    keystroke(4);
+    keystroke(5);
+    int32_t rest4 = keys[4].rest, rest5 = keys[5].rest;
+    int from = n_events;
+
+    sim[4].offset = -45;
+    sim[5].offset = -250;
+    idle_for(6000);
+    sim[4].offset = 0;
+    sim[5].offset = 0;
+    idle_for(2000);
+    expect(count_events(4, from) + count_events(5, from) == 0, "no events");
+    expect(abs(keys[4].rest - rest4) <= 2 && abs(keys[5].rest - rest5) <= 2,
+           "rest %d -> %d and %d -> %d", rest4, keys[4].rest, rest5, keys[5].rest);
+    check_learned_keystroke(4, 60);
+    check_learned_keystroke(5, 60);
 }
 
 static void test_drift(void) {
@@ -464,10 +529,116 @@ static void test_magnet_nearby(void) {
            "still presses, deeper: %.0f um", press);
 }
 
+static void test_switch_swap(void) {
+    setup("Switch out and back in: silent until held down 3 s");
+    keystroke(0);
+    int from = n_events;
+
+    sim[0].rest_field = 0;
+    idle_for(6000);
+    expect(keys[0].no_switch, "no switch while it's out");
+
+    sim[0].rest_field = REST_FIELD;
+    idle_for(2000);
+    keystroke(0);
+    hold_down(0, 1000);
+    expect(keys[0].no_switch, "still waiting after a keystroke and a 1 s hold");
+
+    hold_down(0, 3200);
+    expect(!keys[0].no_switch && keys[0].learned, "back after a 3 s hold");
+    expect(count_events(0, from) == 0, "nothing typed meanwhile (%d events)",
+           count_events(0, from));
+    expect(strcmp(notes_of(0), "OHSHSHLI") == 0, "light: %s (want OHSHSHLI)", notes_of(0));
+
+    int32_t true_rest = lround(ZERO_FIELD + REST_FIELD);
+    double true_range =
+        REST_FIELD * (pow((double)MODEL_MAGNET_UM / (MODEL_MAGNET_UM - TRAVEL_UM), 3) - 1);
+    expect(abs(keys[0].rest - true_rest) <= 4, "rest %d (true %d)", keys[0].rest, true_rest);
+    expect(fabs(keys[0].range - true_range) < true_range * 0.02, "range %d from the hold (true %.0f)",
+           keys[0].range, true_range);
+    expect(saves > 0, "asked to save");
+
+    double press, release;
+    from = n_events;
+    keystroke(0);
+    expect(find(0, from, &press, &release) && fabs(press - ACTUATION_UM) <= 60,
+           "next keystroke presses at %.0f um", press);
+}
+
+static void test_switch_swap_quick(void) {
+    setup("Switch out 1 s and back in, before any bottom-out: not stuck down");
+    int from = n_events;
+
+    sim[1].rest_field = 0;
+    idle_for(1000);
+    sim[1].rest_field = REST_FIELD;
+    idle_for(3000);
+    expect(!keys[1].pressed && count_events(1, from) == 0, "no press (%d events)",
+           count_events(1, from));
+    expect(keys[1].no_switch, "waiting for a 3 s hold");
+}
+
+static void test_switch_missing_at_boot(void) {
+    setup("No switch at boot, one put in later, south pole down");
+    sim[2].rest_field = 0;
+    sim[2].offset = -3;
+    boot();
+    expect(keys[2].no_switch && warnings == 1, "no switch at boot (%d warnings)", warnings);
+
+    sim[2].rest_field = -REST_FIELD;
+    int from = n_events;
+    idle_for(1000);
+    hold_down(2, 3200);
+    expect(!keys[2].no_switch && keys[2].dir == -1, "back, direction %d", keys[2].dir);
+    expect(count_events(2, from) == 0, "nothing typed meanwhile");
+    expect(strcmp(notes_of(2), "OHLI") == 0, "light: %s (want OHLI)", notes_of(2));
+    check_learned_keystroke(2, 60);
+}
+
+static void test_recalibrate(void) {
+    setup("&hall_cal measures every key again, releasing any held one");
+    sim[3].offset = -250; /* a magnet next to K4 while the half starts */
+    boot();
+    sim[3].offset = 0;
+    int from = n_events;
+
+    keystroke(3);
+    expect(count_events(3, from) == 0, "K4 doesn't press with its rest taken next to a magnet");
+
+    move(10, TRAVEL_UM, 60);
+    from = n_events;
+    recalibrate();
+    expect(!keys[10].pressed && count_events(10, from) == 1, "K11, held down, is released");
+    move(10, 0, 60);
+
+    double press, release;
+    from = n_events;
+    keystroke(3);
+    expect(find(3, from, &press, &release) && press > 1400 && press <= ACTUATION_UM,
+           "K4 presses at %.0f um after &hall_cal", press);
+}
+
+static void test_switch_taken_out_again(void) {
+    setup("Held 3 s, then taken out before it settles: still no switch");
+    sim[6].rest_field = 0;
+    boot();
+    sim[6].rest_field = REST_FIELD;
+    idle_for(1000);
+
+    move(6, TRAVEL_UM, 60);
+    idle_for(3200);
+    move(6, 0, 60);
+    sim[6].rest_field = 0;
+    idle_for(500);
+    expect(keys[6].no_switch, "no switch");
+    expect(strcmp(notes_of(6), "OHLX") == 0, "light: %s (want OHLX)", notes_of(6));
+}
+
 int main(int argc, char **argv) {
     verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
 
     test_quiet_at_rest();
+    test_noise_estimate();
     test_first_keystroke();
     test_learned_keystroke();
     test_magnet_variation();
@@ -475,12 +646,18 @@ int main(int argc, char **argv) {
     test_no_chatter();
     test_resting_finger();
     test_held_at_boot();
+    test_rest_ignores_dips();
     test_drift();
     test_dead_sensor();
     test_press_order();
     test_idle_rate();
     test_stored_range();
     test_magnet_nearby();
+    test_switch_swap();
+    test_switch_swap_quick();
+    test_switch_missing_at_boot();
+    test_switch_taken_out_again();
+    test_recalibrate();
 
     printf("\n%s: %d failed\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

@@ -1,8 +1,8 @@
 /*
  * Analog mouse: while a key bound to &amv or &asc is held, moves the cursor or
  * scrolls, faster the deeper the key is pressed. The movement comes out as
- * input events of this device; the peripheral half's go to the central
- * through a zmk,input-split.
+ * input events of this device. Only the right half (the central) listens:
+ * nothing carries the left half's movement over.
  *
  * SPDX-License-Identifier: MIT
  */

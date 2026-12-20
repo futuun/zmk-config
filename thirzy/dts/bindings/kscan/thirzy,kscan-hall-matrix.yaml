@@ -42,7 +42,8 @@ properties:
     description: |
       Wait between enabling a column and sampling its rows. On rev 1 the
       first row is within 1-3 counts of its final reading by 50 us, after a
-      1 ms or a 100 ms gap alike (CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP).
+      1 ms or a 100 ms gap alike (measured with a settle sweep that has since
+      been removed; it's in git history).
 
   active-period-us:
     type: int

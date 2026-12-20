@@ -45,6 +45,9 @@
 #include <zephyr/sys/util.h>
 
 #include <thirzy/hall_matrix.h>
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+#include <thirzy/indicator.h>
+#endif
 
 #include "hall_keys.h"
 
@@ -113,6 +116,9 @@ static void report(struct hall_keys *hk, int k, bool pressed);
 static void schedule_save(struct hall_keys *hk);
 static void save_soon(void);
 #endif
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+static void notify(struct hall_keys *hk, int k, enum hall_event event);
+#endif
 
 static struct hall_keys_config keys_config = {
     .zero_field = DT_PROP(NODE, zero_field),
@@ -152,6 +158,9 @@ static struct {
 #if IS_ENABLED(CONFIG_SETTINGS)
             .save = schedule_save,
 #endif
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+            .notify = notify,
+#endif
         },
 };
 
@@ -160,6 +169,21 @@ static void report(struct hall_keys *hk, int k, bool pressed) {
         hall.callback(hall.dev, KEY_ROW(k), KEY_COL(k), pressed);
     }
 }
+
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+static void notify(struct hall_keys *hk, int k, enum hall_event event) {
+    static const enum thirzy_signal signals[] = {
+        [HALL_SWITCH_OUT] = THIRZY_SIGNAL_SWITCH_OUT,
+        [HALL_HOLD] = THIRZY_SIGNAL_COUNTING,
+        [HALL_HOLD_LONG] = THIRZY_SIGNAL_READY,
+        [HALL_HOLD_SHORT] = THIRZY_SIGNAL_OFF,
+        [HALL_SWITCH_IN] = THIRZY_SIGNAL_DONE,
+        [HALL_STILL_OUT] = THIRZY_SIGNAL_FAILED,
+    };
+
+    thirzy_indicate(signals[event]);
+}
+#endif
 
 /* "label: v v v | v v v | ...", one group per column */
 static void log_keys(const char *label, const int32_t *values) {
@@ -173,19 +197,31 @@ static void log_keys(const char *label, const int32_t *values) {
     LOG_INF("%s", line);
 }
 
-/* Rest (-1: no sensor output) and range (negative: the reading falls on a press) */
+/*
+ * Rest, bottom-out reading (0: not pressed down fully yet), range (negative:
+ * the reading falls on a press) and noise at rest in tenths of a count (0:
+ * not measured yet). -1: no sensor output, or no switch.
+ */
 static void log_calibration(void) {
-    int32_t values[KEYS];
+    int32_t rest[KEYS], bottom[KEYS], range[KEYS], sigma[KEYS];
 
     for (int k = 0; k < KEYS; k++) {
-        values[k] = key_state[k].dead ? -1 : key_state[k].rest;
-    }
-    log_keys("rest", values);
+        const struct hall_key *key = &key_state[k];
 
-    for (int k = 0; k < KEYS; k++) {
-        values[k] = key_state[k].dir * key_state[k].range;
+        if (key->dead || key->no_switch) {
+            rest[k] = bottom[k] = range[k] = sigma[k] = -1;
+            continue;
+        }
+        rest[k] = key->rest;
+        bottom[k] = key->learned ? key->rest + key->dir * key->range : 0;
+        range[k] = key->dir * key->range;
+        sigma[k] = key->sigma10;
     }
-    log_keys("range", values);
+
+    log_keys("rest", rest);
+    log_keys("bott", bottom);
+    log_keys("range", range);
+    log_keys("sigma", sigma);
 }
 
 static void cols_off(void) {
@@ -225,7 +261,8 @@ static int scan(void) {
 
 /*
  * Averages a few scans into a new rest for every key and forgets the
- * learned ranges; a key held down keeps its rest. Takes the lock per scan.
+ * learned ranges. A key held down meanwhile is released, but keeps a wrong
+ * rest until the next time, as at boot. Takes the lock per scan.
  */
 static int measure_rest(void) {
     uint32_t sum[KEYS] = {0};
@@ -252,11 +289,7 @@ static int measure_rest(void) {
     int64_t now = k_uptime_get();
 
     for (int k = 0; k < KEYS; k++) {
-        if (key_state[k].pressed) {
-            hall_key_forget_range(&hall.keys, k);
-        } else {
-            hall_key_reset(&hall.keys, k, sum[k] / REST_SAMPLES, now);
-        }
+        hall_key_reset(&hall.keys, k, sum[k] / REST_SAMPLES, now);
     }
 
     log_calibration();
@@ -291,7 +324,7 @@ static void update_depths(void) {
         const struct hall_key *key = &key_state[k];
         int32_t d = key->dir * ((int32_t)hall.raw[k] - key->rest);
 
-        atomic_set(&depth_um[k], !key->dead && d > key->release_at
+        atomic_set(&depth_um[k], !key->dead && !key->no_switch && d > key->release_at
                                      ? hall_depth_um(key, hall.raw[k], MAGNET_UM, TRAVEL_UM)
                                      : 0);
     }
@@ -307,6 +340,9 @@ static void recalibrate(void) {
         return;
     }
 
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+    thirzy_indicate(THIRZY_SIGNAL_DONE);
+#endif
 #if IS_ENABLED(CONFIG_SETTINGS)
     /* Deliberate, so saved right away, forgotten ranges included */
     save_soon();
@@ -378,7 +414,7 @@ static void apply_stored(void) {
     for (int k = 0; k < KEYS; k++) {
         const struct stored_key *s = &stored.key[k];
 
-        if (!(s->flags & STORED_LEARNED) || key_state[k].dead) {
+        if (!(s->flags & STORED_LEARNED) || key_state[k].dead || key_state[k].no_switch) {
             continue;
         }
         if (s->dir != key_state[k].dir) {
@@ -420,10 +456,17 @@ SETTINGS_STATIC_HANDLER_DEFINE(hall_matrix, "hall", NULL, settings_set, NULL, NU
 
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
 
+/* Since the last dump */
 static struct {
     uint16_t lo[KEYS];
     uint16_t hi[KEYS];
     int64_t next;
+    /* Scan timing: time in scan(), how late the thread woke up, periods missed */
+    uint32_t scan_sum_us;
+    uint32_t scans;
+    uint32_t scan_max_us;
+    uint32_t woke_max_us;
+    int late;
 } dump;
 
 static void dump_restart(void) {
@@ -431,9 +474,20 @@ static void dump_restart(void) {
         dump.lo[k] = UINT16_MAX;
         dump.hi[k] = 0;
     }
+    dump.scan_sum_us = dump.scans = dump.scan_max_us = dump.woke_max_us = 0;
+    dump.late = 0;
 }
 
-/* Latest reading, noise (max - min since the last dump) and depth of every key */
+static void dump_scan_time(uint32_t us) {
+    dump.scan_sum_us += us;
+    dump.scans++;
+    dump.scan_max_us = MAX(dump.scan_max_us, us);
+}
+
+/*
+ * Every key's latest reading, noise (max - min since the last dump) and depth,
+ * then the calibration (the boot log is usually missed) and the scan timing
+ */
 static void dump_readings(int64_t now) {
     for (int k = 0; k < KEYS; k++) {
         dump.lo[k] = MIN(dump.lo[k], hall.raw[k]);
@@ -450,92 +504,22 @@ static void dump_readings(int64_t now) {
     for (int k = 0; k < KEYS; k++) {
         raw[k] = hall.raw[k];
         noise[k] = dump.hi[k] - dump.lo[k];
-        depth[k] = key_state[k].dead
+        depth[k] = key_state[k].dead || key_state[k].no_switch
                        ? -1
                        : hall_depth_um(&key_state[k], raw[k], MAGNET_UM, TRAVEL_UM);
     }
-    dump_restart();
-
     log_keys("raw", raw);
     log_keys("p-p", noise);
     log_keys("um", depth);
+    log_calibration();
+    LOG_INF("scan  average %u us, longest %u us, woke up to %u us late, %d late",
+            dump.scans ? dump.scan_sum_us / dump.scans : 0, dump.scan_max_us, dump.woke_max_us,
+            dump.late);
+
+    dump_restart();
 }
 
 #endif /* CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0 */
-
-#if IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP)
-
-static const uint16_t sweep_settle_us[] = {0, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200};
-
-/* Time since the column was last on, and samples per point */
-static const struct {
-    uint16_t gap_ms;
-    uint8_t repeat;
-} sweep_gaps[] = {{1, 16}, {100, 4}};
-
-/*
- * Mean reading of each row after each settle time, per column. The readings
- * stop moving once the sensors have settled. Scanning pauses meanwhile.
- */
-static void settle_sweep(void) {
-    LOG_INF("Settle sweep: mean reading per row (p-p) after each settle time");
-
-    for (int g = 0; g < ARRAY_SIZE(sweep_gaps); g++) {
-        for (int c = 0; c < COLS; c++) {
-            for (int s = 0; s < ARRAY_SIZE(sweep_settle_us); s++) {
-                int32_t sum[ROWS] = {0};
-                int16_t lo[ROWS], hi[ROWS];
-
-                for (int r = 0; r < ROWS; r++) {
-                    lo[r] = INT16_MAX;
-                    hi[r] = INT16_MIN;
-                }
-
-                for (int i = 0; i < sweep_gaps[g].repeat; i++) {
-                    k_sleep(K_MSEC(sweep_gaps[g].gap_ms));
-
-                    k_mutex_lock(&hall.lock, K_FOREVER);
-                    if (hall.suspended) {
-                        k_mutex_unlock(&hall.lock);
-                        return;
-                    }
-                    gpio_pin_set_dt(&cols[c], 1);
-                    k_busy_wait(sweep_settle_us[s]);
-                    int err = adc_read(rows[0].dev, &hall.seq);
-                    gpio_pin_set_dt(&cols[c], 0);
-                    k_mutex_unlock(&hall.lock);
-
-                    if (err) {
-                        LOG_ERR("Settle sweep: ADC read failed (%d)", err);
-                        return;
-                    }
-
-                    for (int r = 0; r < ROWS; r++) {
-                        int16_t v = hall.samples[hall.slot[r]];
-
-                        sum[r] += v;
-                        lo[r] = MIN(lo[r], v);
-                        hi[r] = MAX(hi[r], v);
-                    }
-                }
-
-                char line[96];
-                int len = snprintk(line, sizeof(line), "COL%d gap %3d ms settle %3d us:", c + 1,
-                                   sweep_gaps[g].gap_ms, sweep_settle_us[s]);
-
-                for (int r = 0; r < ROWS && len < (int)sizeof(line); r++) {
-                    len += snprintk(line + len, sizeof(line) - len, " %4d (%d)",
-                                    sum[r] / sweep_gaps[g].repeat, hi[r] - lo[r]);
-                }
-                LOG_INF("%s", line);
-            }
-        }
-    }
-
-    LOG_INF("Settle sweep done");
-}
-
-#endif /* IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP) */
 
 static int64_t uptime_us(void) { return k_ticks_to_us_floor64(k_uptime_ticks()); }
 
@@ -554,13 +538,13 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
     dump_restart();
 #endif
-#if IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP)
-    bool swept = false;
-#endif
 
     int64_t next = uptime_us();
 
     for (;;) {
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+        dump.woke_max_us = MAX(dump.woke_max_us, (uint32_t)(uptime_us() - next));
+#endif
         k_mutex_lock(&hall.lock, K_FOREVER);
 
         if (hall.suspended) {
@@ -584,9 +568,15 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         }
 
         bool any_down = false;
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+        uint32_t started = k_cycle_get_32();
+#endif
 
         err = scan();
         if (!err) {
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+            dump_scan_time(k_cyc_to_us_floor32(k_cycle_get_32() - started));
+#endif
             update_depths();
             any_down = hall_keys_process(&hall.keys, hall.raw, now);
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
@@ -605,21 +595,18 @@ static void scan_thread(void *p1, void *p2, void *p3) {
             continue;
         }
 
-#if IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_SETTLE_SWEEP)
-        /* Late enough to attach a serial terminal after plugging in */
-        if (!swept && now >= 10000) {
-            swept = true;
-            settle_sweep();
-            next = uptime_us();
-            continue;
-        }
-#endif
-
         bool idle = !any_down && now - hall.keys.last_change >= IDLE_TIMEOUT_MS;
 
         next += idle ? IDLE_PERIOD_US : ACTIVE_PERIOD_US;
+
         /* Held up for longer than a period: carry on from now, don't catch up */
-        next = MAX(next, uptime_us());
+        int64_t now_us = uptime_us();
+        if (next < now_us) {
+            next = now_us;
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+            dump.late++;
+#endif
+        }
         k_sleep(K_TIMEOUT_ABS_US(next));
     }
 }

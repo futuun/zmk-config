@@ -2,7 +2,7 @@
  * Low-battery cutoff: once the cell reads below CONFIG_THIRZY_BATTERY_CUTOFF_MV
  * on battery power, a few times in a row, this half turns itself off:
  *   1. every key column off
- *   2. the LED driver to software shutdown
+ *   2. the LED driver to software shutdown, the status light off
  *   3. nRF System OFF
  * The cell's protection IC (3.0 V) is only the backstop.
  *
@@ -32,6 +32,7 @@
 #include <zmk/pm.h>
 #include <zmk/workqueue.h>
 
+#include <thirzy/indicator.h>
 #include <thirzy/led_matrix.h>
 
 LOG_MODULE_REGISTER(thirzy_power, CONFIG_THIRZY_LOG_LEVEL);
@@ -80,6 +81,9 @@ static void power_off(int mv) {
 #endif
 #if IS_ENABLED(CONFIG_THIRZY_LED_MATRIX)
     thirzy_led_matrix_off();
+#endif
+#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
+    thirzy_indicator_off();
 #endif
 
     /* Suspends the remaining devices, then System OFF; returns only on failure */

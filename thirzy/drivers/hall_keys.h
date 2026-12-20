@@ -39,11 +39,31 @@ struct hall_key {
     bool pressed;
     bool dead;
     bool learned; /* range comes from a real bottom-out, not range_min */
+    bool grew;    /* range grew during the current press */
+    bool no_switch; /* reads zero field: no switch on it, never presses */
+    /* While no_switch: a switch held down since, its deepest distance from zero field */
+    bool holding;
+    bool held_long; /* a hold of SWITCH_HOLD_MS or more ended: waiting for it to settle */
+    int64_t held_since;
+    int32_t held_peak;
+    int32_t held_last;
+    int32_t sigma10; /* noise at rest: standard deviation, tenths of a count (0: not yet) */
     /* Rest tracking */
     int32_t still_ref;
     int32_t still_sum;
+    int64_t still_sq;
     int32_t still_n;
     int64_t still_since;
+};
+
+/* For a status light: a switch taken out and brought back */
+enum hall_event {
+    HALL_SWITCH_OUT,  /* a key reads zero field: no switch on it */
+    HALL_HOLD,        /* a switch is held down on such a key */
+    HALL_HOLD_LONG,   /* ...long enough: let go now */
+    HALL_HOLD_SHORT,  /* ...let go too early */
+    HALL_SWITCH_IN,   /* let go after a long hold: the key works again */
+    HALL_STILL_OUT,   /* let go after a long hold, but it reads zero field */
 };
 
 struct hall_keys {
@@ -55,6 +75,7 @@ struct hall_keys {
     void (*report)(struct hall_keys *hk, int key, bool pressed);
     /* A learned range grew enough to be worth saving */
     void (*save)(struct hall_keys *hk);
+    void (*notify)(struct hall_keys *hk, int key, enum hall_event event);
 };
 
 /*
@@ -68,11 +89,11 @@ uint32_t hall_depth_frac(int32_t depth_um, int32_t magnet_um, int32_t travel_um)
 int32_t hall_depth_um(const struct hall_key *key, int32_t raw, int32_t magnet_um,
                       int32_t travel_um);
 
-/* New rest (and magnet direction from it), and the range back to range_min */
+/*
+ * New rest (and magnet direction from it), and the range back to range_min.
+ * A key still pressed is released first.
+ */
 void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now);
-
-/* The range back to range_min, rest kept */
-void hall_key_forget_range(struct hall_keys *hk, int k);
 
 /* A range learned earlier (from settings) */
 void hall_key_set_range(struct hall_keys *hk, int k, uint16_t range);

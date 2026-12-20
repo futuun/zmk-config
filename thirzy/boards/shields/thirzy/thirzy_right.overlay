@@ -32,19 +32,10 @@
     sense-edge-mask = <(1 << 1)>;
 };
 
-/* Mouse movement to the host: this half's own, and the left half's */
-&mouse_split {
-    status = "okay";
-};
-
+/* Mouse movement to the host. Only this half has mouse keys */
 / {
     analog_mouse_listener {
         compatible = "zmk,input-listener";
         device = <&analog_mouse>;
-    };
-
-    mouse_split_listener {
-        compatible = "zmk,input-listener";
-        device = <&mouse_split>;
     };
 };

@@ -37,16 +37,10 @@ config KSCAN_HALL_MATRIX_RAW_DUMP_MS
     default 0
     help
       Bring-up aid: logs every key's latest reading, its noise (max - min
-      since the last dump) and its depth in um. Needs logging, e.g. the
-      zmk-usb-logging snippet (./build.sh debug).
-
-config KSCAN_HALL_MATRIX_SETTLE_SWEEP
-    bool "Measure sensor settling once, 10 s after boot"
-    help
-      Bring-up aid: for each column, samples the rows after a range of
-      settle times, with a 1 ms and a 100 ms gap since the column was last
-      on, and logs the mean readings. Pick settle-us where they stop
-      moving. Scanning pauses for about 30 s while it runs.
+      since the last dump) and its depth in um, then the calibration and
+      the scan timing. Needs logging, e.g. the zmk-usb-logging snippet
+      (./build.sh debug). thirzy/tools/hall_log.py turns such a log into a
+      table per key.
 
 module = KSCAN_HALL_MATRIX
 module-str = kscan_hall_matrix
@@ -71,6 +65,12 @@ config THIRZY_BEHAVIOR_ANALOG_MOUSE
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_MOUSE_ENABLED
     depends on THIRZY_ANALOG_MOUSE
+
+config THIRZY_INDICATOR
+    bool "Status light on an RGB LED (the XIAO's own)"
+    default y
+    depends on DT_HAS_THIRZY_INDICATOR_ENABLED
+    select GPIO
 
 config THIRZY_LED_MATRIX
     bool "Thirzy LED matrix (IS31FL3733)"
