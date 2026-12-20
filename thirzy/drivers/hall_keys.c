@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <math.h>
 #include <stdlib.h>
 
 #include "hall_keys.h"
@@ -26,7 +27,7 @@ void hall_log(char level, const char *fmt, ...);
 
 /*
  * A released key this close to zero field has no switch on it (rev 1 reads
- * 103-158 from zero field at rest). It stays silent until a switch is held
+ * 116-165 from zero field at rest). It stays silent until a switch is held
  * down on it for SWITCH_HOLD_MS and let go. Without this, rest would follow
  * the reading down while the switch is out, and the key would press almost
  * at once, or stay pressed, when it comes back.
@@ -35,18 +36,28 @@ void hall_log(char level, const char *fmt, ...);
 #define SWITCH_HOLD_MS 3000
 
 /*
- * Rest tracking. A released key whose readings stay within STILL_BAND of
- * their average for STILL_MS has settled (rev 1 measured 10-19 counts of
- * noise peak to peak over a second at rest). Only slow drift moves rest:
- * within DRIFT_MAX below it, rest follows at once; within DRIFT_MAX above
- * it, DRIFT_STEP at a time, since that may be a finger resting lightly on
- * the key. Anything further is not drift: a finger resting part-way down,
- * or a magnet or a flexing plate pulling the reading down for a while.
- * So a key held while a half starts or recalibrates keeps a wrong rest.
+ * Noise. Each key measures its own (sigma10) whenever it sits still for
+ * STILL_MS, and assumes DEFAULT_SIGMA10 until then (rev 1 measures 2.3-2.8
+ * counts). Its noise band is 6 sigma: readings that close together count
+ * as noise. No key releases closer to rest than its noise band, or presses
+ * closer than half a band further (9 sigma: ~24 counts on rev 1, about 10%
+ * of the travel). A single scan decides a press, so noise alone must
+ * practically never get there, however shallow actuation-percent is.
  */
-#define STILL_BAND 16
+#define DEFAULT_SIGMA10 27
+#define MIN_SIGMA10 15
+
+/*
+ * Rest tracking. A released key whose readings stay within its noise band
+ * of their average for STILL_MS has settled. Only slow drift moves rest:
+ * within the noise band below it, rest follows at once; within the noise
+ * band above it, DRIFT_STEP at a time, since that may be a finger resting
+ * lightly on the key. Anything further is not drift: a finger resting
+ * part-way down, or a magnet or a flexing plate pulling the reading down
+ * for a while. So a key held while a half starts or recalibrates keeps a
+ * wrong rest.
+ */
 #define STILL_MS 5000
-#define DRIFT_MAX 16
 #define DRIFT_STEP 4
 
 /* Settling time for a switch going out or coming back */
@@ -57,49 +68,72 @@ void hall_log(char level, const char *fmt, ...);
 /* ...and asks for a save once a range has grown this much since the last */
 #define SAVE_STEP 8
 
-/* Thresholds never get closer to rest, or to each other, than this */
-#define MIN_RELEASE 16
-#define MIN_HYSTERESIS 8
+/*
+ * Until a key has bottomed out, assume its magnet comes this many times
+ * closer to the sensor by bottom-out (r, see below). Keep it below every
+ * key's real r (rev 1: 1.77-2.03): such a key then presses a little early,
+ * never late, and its first full press goes past the assumed range.
+ */
+#define ASSUMED_R 1.7f
 
 static int32_t min32(int32_t a, int32_t b) { return a < b ? a : b; }
 static int32_t max32(int32_t a, int32_t b) { return a > b ? a : b; }
 
-uint32_t hall_depth_frac(int32_t depth_um, int32_t magnet_um, int32_t travel_um) {
-    const float d0 = magnet_um;
-    float at = d0 / (d0 - depth_um);
-    float bottom = d0 / (d0 - travel_um);
+/* The key's noise band (6 sigma), in counts */
+static int32_t noise_band(const struct hall_key *key) {
+    int32_t sigma10 = key->sigma10 ? max32(key->sigma10, MIN_SIGMA10) : DEFAULT_SIGMA10;
 
-    return (uint32_t)((at * at * at - 1.0f) / (bottom * bottom * bottom - 1.0f) * HALL_FRAC_ONE);
+    return (6 * sigma10 + 5) / 10;
 }
 
-/* Newton's method; v is between 1 and ~12 here */
-static float cube_root(float v) {
-    float x = 1.0f + (v - 1.0f) / 3.0f;
+/*
+ * Readings to travel, per key. The magnet's field falls as 1/distance^3. A
+ * key reads `field` from zero field at rest and field + range at bottom-out,
+ * so its magnet comes r = cbrt((field + range) / field) times closer by
+ * then. At a share p of the travel, it reads field / (1 - p * (1 - 1/r))^3.
+ */
 
-    for (int i = 0; i < 6; i++) {
-        x -= (x * x * x - v) / (3.0f * x * x);
-    }
-    return x;
+/* 1 - 1/r: the share of its rest distance the magnet covers by bottom-out */
+static float closing(const struct hall_key *key) {
+    return 1.0f - cbrtf((float)key->field / (key->field + key->range));
 }
 
-int32_t hall_depth_um(const struct hall_key *key, int32_t raw, int32_t magnet_um,
-                      int32_t travel_um) {
-    const float d0 = magnet_um;
-    float bottom = d0 / (d0 - travel_um);
+/* Reading change from rest at a share of the travel */
+static int32_t deflection_at(const struct hall_key *key, int percent) {
+    float s = 1.0f - percent / 100.0f * closing(key);
+
+    return lroundf(key->field / (s * s * s)) - key->field;
+}
+
+int32_t hall_key_depth(const struct hall_keys *hk, int k, int32_t raw) {
+    const struct hall_key *key = &hk->keys[k];
     int32_t d = key->dir * (raw - key->rest);
 
     if (d <= 0) {
         return 0;
     }
 
-    float cube = 1.0f + (float)d / key->range * (bottom * bottom * bottom - 1.0f);
-    return (int32_t)(d0 - d0 / cube_root(cube));
+    float p = (1.0f - cbrtf((float)key->field / (key->field + d))) / closing(key);
+    return min32(lroundf(p * 1000.0f), 1000);
 }
 
-static void update_thresholds(const struct hall_keys *hk, struct hall_key *key) {
-    int32_t release = max32(key->range * hk->config->release_frac / HALL_FRAC_ONE, MIN_RELEASE);
-    int32_t press =
-        max32(key->range * hk->config->press_frac / HALL_FRAC_ONE, release + MIN_HYSTERESIS);
+/*
+ * After rest is measured, or the range or the noise changes: the assumed
+ * range until the key bottoms out, and the thresholds. Drift moves rest,
+ * and the thresholds with it, but doesn't refit.
+ */
+static void update_key(const struct hall_keys *hk, struct hall_key *key) {
+    const struct hall_keys_config *cfg = hk->config;
+
+    if (!key->learned) {
+        int32_t assumed = lroundf(key->field * (ASSUMED_R * ASSUMED_R * ASSUMED_R - 1.0f));
+
+        key->range = max32(min32(assumed, cfg->range_max), cfg->range_min);
+    }
+
+    int32_t band = noise_band(key);
+    int32_t release = max32(deflection_at(key, key->release_percent), band);
+    int32_t press = max32(deflection_at(key, key->press_percent), release + band / 2);
 
     key->release_at = release;
     key->press_at = press;
@@ -131,15 +165,23 @@ static int32_t still_sigma10(const struct hall_key *key) {
     return s;
 }
 
+/* The key's zero field: its sensor's own once its switch has been out, else the usual one */
+static int32_t zero_of(const struct hall_keys *hk, const struct hall_key *key) {
+    return key->zero ? key->zero : hk->config->zero_field;
+}
+
 static void set_rest(const struct hall_keys *hk, struct hall_key *key, int32_t rest, int64_t now) {
+    int32_t zero = zero_of(hk, key);
+
     key->rest = rest;
-    key->dir = rest >= hk->config->zero_field ? 1 : -1;
+    key->dir = rest >= zero ? 1 : -1;
+    key->field = max32(key->dir * (rest - zero), 1);
     key->last_d = 0;
     still_reset(key, rest, now);
 }
 
-static bool near_zero_field(const struct hall_keys *hk, int32_t raw) {
-    return abs(raw - hk->config->zero_field) < NO_MAGNET_BAND;
+static bool near_zero_field(const struct hall_keys *hk, const struct hall_key *key, int32_t raw) {
+    return abs(raw - zero_of(hk, key)) < NO_MAGNET_BAND;
 }
 
 static void set_no_switch(struct hall_key *key) {
@@ -174,19 +216,38 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
 
     key->dead = rest < HALL_DEAD_BELOW;
     set_rest(hk, key, rest, now);
-    key->range = hk->config->range_min;
     key->learned = false;
     key->grew = false;
-    update_thresholds(hk, key);
+    key->press_percent = key->next_press;
+    key->release_percent = key->next_release;
+    key->rearm = false;
+    update_key(hk, key);
     key->no_switch = false;
 
     if (key->dead) {
         LOG_WRN("K%d: reads %d, no sensor output (missing sensor or column EN?)", k + 1, rest);
-    } else if (near_zero_field(hk, rest)) {
+    } else if (near_zero_field(hk, key, rest)) {
         set_no_switch(key);
         LOG_WRN("K%d: rest %d is %d from zero field: no switch", k + 1, rest,
-                rest - hk->config->zero_field);
+                rest - zero_of(hk, key));
         notify(hk, k, HALL_SWITCH_OUT);
+    }
+}
+
+void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
+                            uint8_t release_percent) {
+    hk->keys[k].next_press = press_percent;
+    hk->keys[k].next_release = release_percent;
+}
+
+void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero) {
+    struct hall_key *key = &hk->keys[k];
+
+    key->zero = zero;
+    if (!key->dead && !key->no_switch && !key->pressed) {
+        key->dir = key->rest >= zero ? 1 : -1;
+        key->field = max32(key->dir * (key->rest - zero), 1);
+        update_key(hk, key);
     }
 }
 
@@ -196,7 +257,7 @@ void hall_key_set_range(struct hall_keys *hk, int k, uint16_t range) {
     key->range = max32(min32(range, hk->config->range_max), hk->config->range_min);
     key->saved_range = key->range;
     key->learned = true;
-    update_thresholds(hk, key);
+    update_key(hk, key);
 }
 
 /* Whether the key's sensor is silent this scan */
@@ -211,6 +272,7 @@ static bool key_dead(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
         /* Back from nowhere: what it reads now is the best guess for rest */
         key->dead = false;
         set_rest(hk, key, raw, now);
+        update_key(hk, key);
         LOG_INF("K%d: reading again (%d)", k + 1, raw);
         return false;
     }
@@ -231,7 +293,7 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     struct hall_key *key = &hk->keys[k];
     int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
 
-    if (abs(raw - ref) > STILL_BAND) {
+    if (abs(raw - ref) > noise_band(key)) {
         still_reset(key, raw, now);
         return;
     }
@@ -246,7 +308,7 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     int32_t avg = key->still_sum / key->still_n;
     int32_t d_avg = key->dir * (avg - key->rest);
 
-    if (near_zero_field(hk, avg)) {
+    if (near_zero_field(hk, key, avg)) {
         set_no_switch(key);
         LOG_WRN("K%d: reads %d, zero field: switch out", k + 1, avg);
         notify(hk, k, HALL_SWITCH_OUT);
@@ -254,12 +316,45 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
         return;
     } else {
         key->sigma10 = still_sigma10(key);
-        if (abs(d_avg) <= DRIFT_MAX) {
+        if (!hk->config->rest_frozen && abs(d_avg) <= noise_band(key)) {
             /* Down: all of it. Up: DRIFT_STEP at most */
             key->rest += key->dir * min32(d_avg, DRIFT_STEP);
         }
+        update_key(hk, key);
     }
 
+    still_reset(key, raw, now);
+}
+
+/*
+ * With its switch out, a key reads its sensor's own zero field. Only a
+ * whole STILL_MS of it counts: a pulled switch held near the board is a
+ * magnet too, but not a still one for long. A switch put back but not held
+ * down yet reads well away from zero field, so it doesn't count either.
+ */
+static void measure_zero(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
+    struct hall_key *key = &hk->keys[k];
+    int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
+
+    if (!near_zero_field(hk, key, raw) || abs(raw - ref) > noise_band(key)) {
+        still_reset(key, raw, now);
+        return;
+    }
+
+    still_add(key, raw);
+    if (now - key->still_since < STILL_MS) {
+        return;
+    }
+
+    int32_t zero = key->still_sum / key->still_n;
+
+    if (abs(zero - key->zero) > 1) {
+        LOG_INF("K%d: zero field %d", k + 1, zero);
+        key->zero = zero;
+        if (hk->save) {
+            hk->save(hk, true);
+        }
+    }
     still_reset(key, raw, now);
 }
 
@@ -271,7 +366,7 @@ static void track_rest(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
 static void wait_for_switch(struct hall_keys *hk, int k, int32_t raw, int64_t now) {
     struct hall_key *key = &hk->keys[k];
     const struct hall_keys_config *cfg = hk->config;
-    int32_t field = abs(raw - cfg->zero_field);
+    int32_t field = abs(raw - zero_of(hk, key));
 
     if (field >= cfg->range_min) {
         if (!key->holding) {
@@ -300,12 +395,13 @@ static void wait_for_switch(struct hall_keys *hk, int k, int32_t raw, int64_t no
         }
     }
     if (!key->held_long) {
+        measure_zero(hk, k, raw, now);
         return;
     }
 
     int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
 
-    if (abs(raw - ref) > STILL_BAND) {
+    if (abs(raw - ref) > noise_band(key)) {
         still_reset(key, raw, now);
         return;
     }
@@ -317,7 +413,7 @@ static void wait_for_switch(struct hall_keys *hk, int k, int32_t raw, int64_t no
 
     int32_t rest = key->still_sum / key->still_n;
 
-    if (near_zero_field(hk, rest)) {
+    if (near_zero_field(hk, key, rest)) {
         /* Taken out again right after the hold */
         key->held_long = false;
         still_reset(key, raw, now);
@@ -328,16 +424,16 @@ static void wait_for_switch(struct hall_keys *hk, int k, int32_t raw, int64_t no
     key->no_switch = false;
     key->held_long = false;
     set_rest(hk, key, rest, now);
-    key->range = max32(min32(key->held_peak - abs(rest - cfg->zero_field), cfg->range_max),
+    key->range = max32(min32(key->held_peak - abs(rest - zero_of(hk, key)), cfg->range_max),
                        cfg->range_min);
     key->learned = true;
-    update_thresholds(hk, key);
+    update_key(hk, key);
     LOG_INF("K%d: switch in, rest %d, bottom-out %d, range %d", k + 1, rest,
             rest + key->dir * key->range, key->range);
     notify(hk, k, HALL_SWITCH_IN);
 
     if (hk->save) {
-        hk->save(hk);
+        hk->save(hk, true);
     }
 }
 
@@ -353,21 +449,20 @@ static void learn_range(struct hall_keys *hk, int k, int32_t d) {
     key->range = min32(deep, hk->config->range_max);
     key->learned = true;
     key->grew = true;
-    update_thresholds(hk, key);
+    update_key(hk, key);
 
     if (key->range >= key->saved_range + SAVE_STEP && hk->save) {
-        hk->save(hk);
+        hk->save(hk, false);
     }
 }
 
 /*
  * Releases go out as they come. Several presses in one scan go out deepest
- * first (counted past their thresholds, as a share of their range): the
- * likeliest order they happened in.
+ * first: the likeliest order they happened in.
  */
 bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
     uint8_t presses[HALL_KEYS_MAX];
-    int32_t excess[HALL_KEYS_MAX];
+    int32_t depth[HALL_KEYS_MAX];
     int n_presses = 0;
     bool any_down = false;
 
@@ -386,6 +481,15 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
 
         int32_t d = key->dir * (r - key->rest);
 
+        if (!key->pressed &&
+            (key->press_percent != key->next_press || key->release_percent != key->next_release)) {
+            key->press_percent = key->next_press;
+            key->release_percent = key->next_release;
+            update_key(hk, key);
+            /* Say a layer change caught it mid-stroke: no press until it's back up */
+            key->rearm = d >= key->press_at;
+        }
+
         if (key->pressed) {
             if (d <= key->release_at) {
                 report(hk, k, false, now);
@@ -399,18 +503,21 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
                 learn_range(hk, k, d);
                 any_down = true;
             }
-        } else if (d >= key->press_at) {
-            int32_t e = ((d - key->press_at) << 8) / key->range;
+        } else if (d >= key->press_at && !key->rearm) {
+            int32_t at = hall_key_depth(hk, k, r);
             int i = n_presses++;
 
-            for (; i > 0 && excess[i - 1] < e; i--) {
+            for (; i > 0 && depth[i - 1] < at; i--) {
                 presses[i] = presses[i - 1];
-                excess[i] = excess[i - 1];
+                depth[i] = depth[i - 1];
             }
             presses[i] = k;
-            excess[i] = e;
+            depth[i] = at;
             any_down = true;
         } else {
+            if (d <= key->release_at) {
+                key->rearm = false;
+            }
             track_rest(hk, k, r, now);
         }
 

@@ -14,31 +14,34 @@
 
 #define HALL_KEYS_MAX 32
 
-/* Fixed point for shares of a key's range */
-#define HALL_FRAC_ONE (1u << 16)
-
 /* Below this a row reads its pull-down: no sensor drives it. 12-bit counts */
 #define HALL_DEAD_BELOW 160
 
 struct hall_keys_config {
-    int32_t zero_field;    /* reading at zero field */
-    uint16_t range_min;    /* range assumed until a key has bottomed out */
-    uint16_t range_max;    /* largest range learning accepts */
-    uint32_t press_frac;   /* share of the range at the actuation depth */
-    uint32_t release_frac; /* and at the release depth */
+    int32_t zero_field; /* reading at zero field */
+    uint16_t range_min; /* smallest range, assumed or learned */
+    uint16_t range_max; /* largest range */
+    bool rest_frozen;   /* rest ignores drift (measuring a switch against calipers) */
 };
 
 struct hall_key {
     int32_t rest;         /* reading of the released key */
-    uint16_t range;       /* reading change from rest to bottom-out */
+    int32_t zero;         /* its sensor's zero field, read while its switch was out (0: not yet) */
+    int32_t field;        /* rest's distance from zero field when measured; drift moves only rest */
+    uint16_t range;       /* reading change from rest to bottom-out (assumed until learned) */
     uint16_t saved_range; /* range as last saved */
     uint16_t press_at;    /* deflection (toward bottom-out) that presses */
     uint16_t release_at;  /* and that releases */
+    uint8_t press_percent;   /* share of the travel where it presses... */
+    uint8_t release_percent; /* ...and releases */
+    uint8_t next_press;      /* asked for: takes over once the key is up */
+    uint8_t next_release;
+    bool rearm; /* was past its new press point then: waits until it's back up */
     int32_t last_d;       /* deflection in the previous scan */
     int8_t dir;           /* +1: the reading rises on a press */
     bool pressed;
     bool dead;
-    bool learned; /* range comes from a real bottom-out, not range_min */
+    bool learned; /* range comes from a real bottom-out */
     bool grew;    /* range grew during the current press */
     bool no_switch; /* reads zero field: no switch on it, never presses */
     /* While no_switch: a switch held down since, its deepest distance from zero field */
@@ -73,27 +76,33 @@ struct hall_keys {
     int64_t last_change; /* ms, last press or release */
     /* Every press and release, in the order they should go out */
     void (*report)(struct hall_keys *hk, int key, bool pressed);
-    /* A learned range grew enough to be worth saving */
-    void (*save)(struct hall_keys *hk);
+    /*
+     * Calibration worth saving: soon after a deliberate change (a switch put
+     * back, a zero field), or batched while typing (a range grew)
+     */
+    void (*save)(struct hall_keys *hk, bool soon);
     void (*notify)(struct hall_keys *hk, int key, enum hall_event event);
 };
 
-/*
- * Share of a key's range reached at a depth, in HALL_FRAC_ONE units, from a
- * dipole model of the switch magnet: the field falls as 1/distance^3, and
- * the magnet sits magnet_um from the sensor at rest.
- */
-uint32_t hall_depth_frac(int32_t depth_um, int32_t magnet_um, int32_t travel_um);
-
-/* Depth of a key at a reading, back through the same model. For logs */
-int32_t hall_depth_um(const struct hall_key *key, int32_t raw, int32_t magnet_um,
-                      int32_t travel_um);
+/* Key k's depth at a reading, in tenths of a percent of its travel (0-1000) */
+int32_t hall_key_depth(const struct hall_keys *hk, int k, int32_t raw);
 
 /*
- * New rest (and magnet direction from it), and the range back to range_min.
- * A key still pressed is released first.
+ * New rest (and magnet direction from it), and the range back to the
+ * assumed one. A key still pressed is released first.
  */
 void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now);
+
+/*
+ * Where key k presses and releases, in percent of its travel. A pressed key
+ * keeps its old ones until it's released, and a key already past the new
+ * press point then has to come back up before it can press.
+ */
+void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
+                            uint8_t release_percent);
+
+/* A zero field measured earlier (from settings) */
+void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero);
 
 /* A range learned earlier (from settings) */
 void hall_key_set_range(struct hall_keys *hk, int k, uint16_t range);

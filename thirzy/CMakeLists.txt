@@ -17,4 +17,5 @@ if(CONFIG_KSCAN_HALL_MATRIX OR CONFIG_THIRZY_LED_MATRIX OR CONFIG_THIRZY_BATTERY
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BATTERY_CUTOFF src/battery_cutoff.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_ANALOG_MOUSE src/analog_mouse.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_ANALOG_MOUSE src/behavior_analog_mouse.c)
+    zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_ANALOG_SPEED src/behavior_analog_speed.c)
 endif()

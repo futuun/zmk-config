@@ -1,23 +1,25 @@
 # Thirzy firmware
 
 ZMK module for the Thirzy, the 36-key Hall-effect split (rev 1): the shield,
-the key scan driver, the LED driver and the low-battery cutoff. Keymap and
-preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
+the key scan, the analog mouse, the LED driver and the low-battery cutoff.
+Keymap and preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
 `thirzy_right.conf`). How the boards are wired, and why:
 `notes/zmk-firmware-brief.md` in the keyboard repo.
 
-The right half is the split central and pairs with the Mac as "Thirzy";
-the mouse keys are on it, so their behaviors run where the keymap does. The
-left half is a peripheral.
+The right half is the split central and pairs with the Mac as "Thirzy". The
+keymap and the mouse run there; the left half is a peripheral.
 
 ## Build and flash
 
 ```sh
-./build.sh                 # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
-./flash.sh left            # or right, reset; double-tap the XIAO's reset first,
-                           # or use &bootloader on that half's SYSTEM layer
+./build.sh                      # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
+./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, wipe)
+./flash.sh left                 # or right, reset; or e.g. left debug
 thirzy/tests/hall_keys/run.sh   # key logic against simulated switches, on the Mac
 ```
+
+To flash, double-tap the XIAO's reset first, or use `&bootloader` on that
+half's SYSTEM layer.
 
 To forget pairings and calibration (after swapping which half is central, or
 when the halves won't pair): `./build.sh wipe`, flash both halves with
@@ -29,104 +31,159 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | Path | What |
 |---|---|
 | `boards/shields/thirzy/` | Shield: transform, physical layout, ADC channels, pins per half |
-| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, SAADC, scan thread, settings, bring-up logs |
+| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, SAADC, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
 | `drivers/led_matrix.c` | IS31FL3733: kept in software shutdown, follows the LED switch |
 | `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, LEDs off, System OFF |
 | `src/indicator.c` | Status light on the XIAO's RGB LED, until the LED matrix can take over |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
+| `src/behavior_analog_speed.c` | `&aspd`: hold for a slower or faster mouse |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 | `tools/hall_log.py` | Debug log to a table per key, and its events |
 
 ## Key feel
 
-Each key presses at one depth (`actuation-um`, default 2.0 mm), and releases
-once it rises `release-hysteresis-um` (0.2 mm) above that. Both are set in
-`config/thirzy.keymap` (`&kscan0 { ... }`). The other knobs are in
-`dts/bindings/kscan/thirzy,kscan-hall-matrix.yaml`. No rapid trigger yet.
+A key presses once it's `actuation-percent` of the way down (default 57,
+about 2.0 mm of 3.5) and releases `release-hysteresis-percent` (6) above
+that, both set in `config/thirzy.keymap` (`&kscan0`). Mouse keys have their
+own (see Mouse). No rapid trigger yet.
 
-Depths become reading thresholds through a dipole model of the switch magnet
-(field ~ 1/distance³, the magnet 7.8 mm from the sensor at rest, fitted to a
-Jade Pro through 1.6 mm FR4). In the simulation, a real distance of 7.4 or
-8.2 mm moves the actuation point by about ±0.1 mm. The bench will tell how
-well it fits the Jade Max.
+No key presses closer to rest than 9 times its noise, or releases closer
+than 6 times. On rev 1 that's about 10% and 7% of the travel, so 0% means
+as shallow as noise allows.
+
+The percentage comes from a model of the switch magnet (field ~
+1/distance³) fitted to each key's own rest and bottom-out readings, so keys
+whose magnets are stronger, weaker or further away still press at the same
+point. The fit counts from the sensor's zero field: 2048, or the sensor's
+own once its switch has been out for 5 s.
 
 ## Mouse
 
 `&amv` moves the cursor and `&asc` scrolls while a key is held, faster the
-deeper it goes: 10% of full speed at the actuation depth, full speed 0.2 mm
-above bottom-out. Full speeds are the `AMV_MAX` / `ASC_MAX` defines in
-`config/thirzy.keymap` (FUNCTION layer); the curve is in
-`dts/bindings/input/thirzy,analog-mouse.yaml`. Each runs on the half its key
-is on, and only the right half sends movement to the host, so mouse keys go
-on the right.
+deeper it goes. Full speeds are `AMV_MAX` / `ASC_MAX` in
+`config/thirzy.keymap`; the curve, an optional boost for keys held deep,
+and their defaults are in `dts/bindings/input/thirzy,analog-mouse.yaml`.
+While an `&aspd N` key is held, the cursor and scrolling go at N percent of
+their speed.
+
+On the active layer, keys bound to `&amv`/`&asc` press at their behavior's
+own `actuation-percent` (default 0: as shallow as noise allows); every other
+key keeps the kscan's. A key that's down when the layer changes keeps its
+old actuation until it's let go, and one already past its new press point
+waits until it has come back up, so a key still coming up from typing
+doesn't fire as a mouse key.
+
+Mouse keys go on the right half: only it sends movement to the host, and
+only it knows the layers.
 
 ## Calibration
 
 It runs by itself:
 
 - **Rest**: measured at boot, so keep your hands off the keys while a half
-  boots: a key held then keeps a wrong rest until `&hall_cal` (it never
-  presses by itself). Afterwards rest follows only slow drift, so a finger
-  resting on a key, or a magnet or a flexing plate pulling a reading down,
-  doesn't move it.
-- **Bottom-out**: learned from the deepest press and saved to flash (once,
-  60 s after it changes). Until a key has been pressed down fully once, it
-  presses a little early (about 1.5 mm), never late.
+  boots. A key held then keeps a wrong rest (it presses deeper than it
+  should, or not at all) until the half restarts or `&recal`. Afterwards
+  rest follows only slow drift, so a finger resting on a key, or a magnet
+  pulling a reading down, doesn't move it.
+- **Bottom-out**: the deepest press so far, saved to flash. Until a key has
+  been pressed down fully once, it presses a little early, never late.
 - **Polarity**: from which side of zero field a released key reads, so
   either magnet orientation works.
-- **Switches**: a key that reads zero field has no switch on it (taken out
-  while on, or missing at boot) and types nothing; the XIAO's LED blinks
-  yellow once. After putting a switch in, hold it down: the LED blinks blue,
-  turns solid blue after 3 s, and once you let go the key takes its rest,
-  bottom-out and polarity from that and the LED blinks green (red: it still
-  reads no switch).
-- **`&hall_cal`** (SYSTEM layer): forgets every bottom-out and measures rest
-  again, on both halves, 0.5 s after the key is let go, then blinks green.
-  Keep your hands off the keys meanwhile, as at boot. Press every key down
-  fully once afterwards. Use it after changing the case or plate, after
-  pulling switches (a puller presses the keys harder than typing, which
-  stretches their learned bottom-out), or if a key ever misbehaves. The wipe firmware forgets them too, along with the
-  pairings.
+- **Noise**: measured per key whenever it sits still for 5 s. It sets how
+  shallow the key can press.
+- **Switches**: a key that reads zero field has no switch on it (taken out,
+  or missing at boot) and types nothing; the XIAO's LED blinks yellow once.
+  After putting a switch in, hold it down: the LED blinks blue, turns solid
+  blue after 3 s, and once you let go the key takes its rest, bottom-out
+  and polarity from that and blinks green (red: still no switch). Left out
+  for 5 s, away from the board, the key also measures its sensor's own zero
+  field.
+- **`&recal`** (SYSTEM layer, runs `&hall_cal`): once its key is up, it
+  returns to the base layer, and half a second later both halves forget
+  every bottom-out, measure rest again and blink green. Keep your hands off
+  the keys, as at boot, then press every key down fully once. Use it after changing the
+  case or plate, after pulling switches (a puller presses harder than
+  typing, which stretches bottom-outs), or if a key misbehaves.
 
 A sensor that reads ~0 V (missing, dead, or a broken EN line) never presses,
 and gets logged.
 
-## Bring-up
+## Debug builds
 
-`./build.sh debug` builds both halves with USB logging and the bring-up
-aids, as `firmware/thirzy_*_debug.uf2` (`./flash.sh left debug`). Read the
-log with `tio /dev/tty.usbmodem*`. Each half logs over its own USB.
+`./build.sh debug` logs over USB, each half over its own:
 
-| Brief §10 item | What the debug build gives |
+- every 10 s, grouped by column (K1…K18): each key's latest reading
+  (`raw`), its noise over those 10 s (`p-p`, max − min) and depth (`depth`,
+  percent), its calibration (`rest`, `bott`, `range`, `sigma` in tenths of a
+  count, `zero`), and the scan timing. -1 means no sensor output or no
+  switch; a negative range means south pole down.
+- every 100 ms while keys are pressed, how deep each went (`down K5 63%`).
+- a line whenever a key's bottom-out grows, its switch goes or comes back,
+  or it measures its zero field.
+
+`./build.sh sweep` drops the 100 ms lines and adds every key's half-second
+average (`avg10`) and depth (`dep10`), both in tenths, with rest frozen: for
+measuring a switch. Use plastic calipers or a spacer: steel jaws bend the
+field.
+
+Save a log with `tio -L --log-file left.log /dev/tty.usbmodem…`, then
+`thirzy/tools/hall_log.py left.log` turns it into a table per key and a list
+of events; `--compare a.log b.log` puts two side by side.
+
+Brief §10 items still open:
+
+| Check | How |
 |---|---|
-| Settle time, incl. the first column after idle | Done on rev 1: 50 µs (`settle-us` in the kscan binding). The sweep that measured it is in git history |
-| Noise at rest | Every 10 s: `raw` (latest reading), `p-p` (max − min over those 10 s), `um` (depth), grouped by column, K1…K18; `sigma` in the calibration below |
-| Zero field per sensor | Take a switch out and watch its `raw`: it should read within 40 of 2048 (`NO_MAGNET_BAND` in `hall_keys.c`), or the key won't notice that its switch is gone. The LED blinks yellow when it does |
-| Neighbour crosstalk | Same lines: bottom out one key and watch its neighbours' `raw` |
-| VDD/4 vs internal reference | Change the `channel@1..3` nodes in `thirzy.dtsi`, and `zero-field` to 1877 for the 0.6 V reference with 1/6 gain |
+| Neighbour crosstalk | Bottom out one key and watch its neighbours' `raw` |
 | COL5 with and without the cell | `raw` of K13–K15 |
 | LED orientation | Remove `CONFIG_THIRZY_LED_MATRIX=n` from `config/thirzy.conf` and add `CONFIG_THIRZY_LED_MATRIX_TEST_PIXEL=y`: pixel (CS9, SW1) lights while the LED switch is on and must be the top-left |
 | LED_EN follows SW3 | `LED switch on/off` in the log |
 | Battery on battery vs USB without cell | ZMK's battery log lines (every 60 s, so the 25 ms 3.8/4.2 V alternation won't show) |
 
-Every 10 s it also logs each key's `rest`, `bott` (reading at bottom-out, 0
-until the key has been pressed down fully once), `range` and `sigma` (noise
-at rest as a standard deviation, in tenths of a count; 0 until measured),
-then the scan timing: the average and longest time in a scan, how late the
-scan thread woke up at most, and how many scans started late. Logging more
-often than every 10 s delays the scans itself. A negative range means
-south pole down, -1 means no sensor output or no switch. A key also logs its
-rest, bottom-out and range when a full press changes them, and when its
-switch comes back. It warns about keys that read close to zero field (no
-switch). ZMK's own debug messages are off in this build
-(`CONFIG_ZMK_LOGGING_MINIMAL` in `build.sh`).
+Done on rev 1: settle time 50 µs (`settle-us`; the sweep that measured it is
+in git history), noise σ 2.3–2.8 counts per key, the VDD/4 reference (the
+internal 0.6 V one came out ~55% noisier), and zero fields within 14 of
+2048 on the sensors measured so far.
 
-Save the log with `tio -L --log-file left.log /dev/tty.usbmodem…`, then
-`thirzy/tools/hall_log.py left.log` turns it into a table per key (with the
-distance ratio r and the magnet distance it implies) and a list of events.
-`--compare a.log b.log` puts two logs' last tables side by side.
+## Known limits
+
+Works most of the time:
+
+- Keys held while a half boots or recalibrates keep a wrong rest, until a
+  restart or `&recal`.
+- Something that pulls a key's reading down for a while (a magnet, steel
+  tools) leaves its rest alone, but something that pushes it past the press
+  point types.
+- Until its switch has been out for 5 s, a key's fit assumes its sensor
+  reads 2048 at zero field. Rev 1's sensors measured so far are within 14
+  (actuation off by up to 0.07 mm); the datasheet allows 50 (up to 0.3 mm).
+  A sensor more than 40 off can't tell its switch is out, so it never
+  learns its own zero field either.
+- The percentages follow the magnet model. They haven't been checked against
+  real millimetres yet, so they're consistent from key to key, but maybe not
+  exact.
+- The bottom-out only grows: one unusually hard press stretches it until
+  `&recal`. Before its first full press, a key assumes a magnet ratio
+  (r = 1.7; rev 1 measures 1.77–2.03). A switch below that never learns its
+  bottom-out and presses a little late.
+- The noise floor assumes noise like rev 1's. Shocks are bigger (desk
+  bangs moved readings ±25 counts), and a mouse key at 0% presses at ~24
+  counts. None seen so far.
+- A switch whose magnet reads within 40 of zero field at rest would count as
+  missing.
+
+Costly:
+
+- A scan takes ~0.6 ms, about 60% CPU at 1 kHz while keys are in use: half
+  is waiting the 50 µs settle per column, half Zephyr's ADC driver. While
+  typing, 1–2% of scans start up to ~1 ms late. A TIMER + PPI scan, with
+  the hardware stepping the columns and the ADC, would fix both.
+- nRF52840 erratum 276: Zephyr stops the ADC after every three-channel
+  read, which likely leaves ~0.4 mA flowing in each half all the time. Not
+  measured yet; the same scan rework would fix it.
+- No sleep (below).
 
 ## Choices worth knowing
 
@@ -140,8 +197,6 @@ distance ratio r and the magnet distance it implies) and a list of events.
 - **The battery divider stays on** (P0.14 held low, ~2.8 µA): Seeed warns
   that P0.14 must be low while charging, and ZMK's driver would let go of it
   between samples.
-- **The scan busy-waits** for the 50 µs settle time, ~30% CPU at 1 kHz.
-  Moving it to TIMER + PPI comes after the bench numbers, as the brief says.
 - **Behaviors that run on both halves** need node names of 8 characters or
   less: ZMK's BLE split sends them by name in a 9-byte field.
 
@@ -172,26 +227,27 @@ a column's rows in one SAADC scan, and keeps a steady scan rate.
 |---|---|---|---|
 | Before calibrating | types; presses early until a key has bottomed out once | nothing presses, unless values are in devicetree | heights are off until min/max are in devicetree |
 | How | by itself while typing; `&hall_cal` | shell: press every key once, then save | debug build prints readings; copy min/max into devicetree |
-| Key held at boot | keeps a wrong rest until `&hall_cal` | pressed | pressed |
+| Key held at boot | keeps a wrong rest until a restart or `&hall_cal` | pressed | pressed |
 | Drift | rest follows; SAADC recalibrated every 5 min | none; SAADC calibrated once | none; SAADC calibrated at enable |
 | Magnet polarity | per key, automatic | one flag for the matrix, found while calibrating | per group, set by hand |
 | Dead sensor | never presses, logged | not detected | not detected |
 | Switch swapped while on | silent until held down 3 s | fine if it matches the calibration | fine if it matches the calibration |
-| Noise | fixed margins | per-key noise sets the minimum hysteresis; a press needs 2 scans in a row | 50 Hz low-pass on every key (~4.5 ms delay) |
+| Noise | per-key noise sets the shallowest press and release | per-key noise sets the minimum hysteresis; a press needs 2 scans in a row | 50 Hz low-pass on every key (~4.5 ms delay) |
 | Presses in one scan | deepest first | scan order | scan order |
-| Kept in flash | bottom-out and polarity per key | rest, bottom-out and noise per key | nothing |
+| Kept in flash | bottom-out and polarity per key, zero field once measured | rest, bottom-out and noise per key | nothing |
 | Depth for behaviors | yes, set before the press goes out | no | heights as input events |
 
 With magnets whose reading falls on a press, a sensor that drops out reads
 as a held key in both: Pete's inverts the whole matrix (0 V becomes full
 scale), and cr3e's clamps the height to 0. Pete's `trigger-percentage` is a
-share of the reading, not of the travel: 50% is ~2.6 mm of 3.5 on these
-switches.
+share of the reading, not of the travel like `actuation-percent` here: 50%
+is ~2.6 mm of 3.5 on these switches.
 
 **Mouse.** cr3e's mouse forwarder gets the full travel, since it never
 needs a key press, but it needs a second keymap of input processors for
-each layer. `&amv`/`&asc` are behaviors in the normal keymap. Neither module
-has a low-battery cutoff, and ZMK doesn't either.
+each layer. `&amv`/`&asc` are behaviors in the normal keymap, and press at
+their own depth on their layer. Neither module has a low-battery cutoff,
+and ZMK doesn't either.
 
 ### Bugs noticed while reading
 
@@ -210,6 +266,6 @@ Not verified with a build or test yet.
 ## Not done yet
 
 - Anything drawn on the LED matrix (the chip stays off).
-- Rapid trigger, per-key depth, analog features.
+- Rapid trigger; per-key actuation beyond the mouse keys.
 - The TIMER + PPI scan.
 - The nRF54LM20A XIAO (ZMK doesn't support it yet).

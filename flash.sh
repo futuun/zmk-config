@@ -2,7 +2,7 @@
 # Flash a .uf2 onto a XIAO in bootloader mode (double-tap reset, or the
 # &bootloader key on that half's SYSTEM layer).
 #
-#   ./flash.sh left|right [debug|wipe]   firmware/thirzy_<half>[_debug|_wipe].uf2
+#   ./flash.sh left|right [debug|sweep|wipe]   firmware/thirzy_<half>[_debug|_sweep|_wipe].uf2
 #   ./flash.sh reset                     firmware/settings_reset.uf2
 #   ./flash.sh path/to/file.uf2
 #
@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 usage() {
-    echo "usage: $0 left|right [debug|wipe] | reset | file.uf2" >&2
+    echo "usage: $0 left|right [debug|sweep|wipe] | reset | file.uf2" >&2
     exit 1
 }
 
@@ -23,7 +23,7 @@ case "${1-}" in
     left | right)
         case "${2-}" in
             "") UF2=firmware/thirzy_$1.uf2 ;;
-            debug | wipe) UF2=firmware/thirzy_$1_$2.uf2 ;;
+            debug | sweep | wipe) UF2=firmware/thirzy_$1_$2.uf2 ;;
             *) usage ;;
         esac
         ;;

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  While held, the analog mouse (thirzy,analog-mouse: cursor and scrolling)
+  goes at the parameter, in percent of its speed: 25 for a quarter, 200 for
+  double. With several held, the last one pressed wins. Runs on the
+  central, so it can sit on either half.
+
+compatible: "thirzy,behavior-analog-speed"
+
+include: one_param.yaml

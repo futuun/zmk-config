@@ -14,3 +14,4 @@ kb_zmk_ps2_mouse_trackpoint_driver/
 # local build artifacts (see build.sh)
 build/
 firmware/
+__pycache__/

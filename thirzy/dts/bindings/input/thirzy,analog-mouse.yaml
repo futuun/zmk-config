@@ -3,7 +3,8 @@
 description: |
   Cursor movement and scrolling from key depth, driven by &amv/&asc
   (thirzy,behavior-analog-mouse). Speed starts at min-speed-percent at
-  start-um and rises with the square of depth to full at full-speed-um.
+  start-depth-percent and rises with the square of depth to full at
+  full-speed-depth-percent. Depths are percent of each key's travel.
 
 compatible: "thirzy,analog-mouse"
 
@@ -13,15 +14,37 @@ properties:
     default: 10
     description: How often movement goes out while a key is held.
 
-  start-um:
+  start-depth-percent:
     type: int
-    description: Depth of the slowest speed. Defaults to the kscan's actuation-um.
+    default: 0
+    description: |
+      Depth of the slowest speed. Shallower than the key's actuation means
+      the slowest speed from the press on.
 
-  full-speed-um:
+  full-speed-depth-percent:
     type: int
-    description: Depth of full speed. Defaults to 0.2 mm above the kscan's travel-um.
+    default: 100
+    description: Depth of full speed.
 
   min-speed-percent:
     type: int
-    default: 10
-    description: Speed at start-um, as a share of full speed.
+    default: 0
+    description: Speed at start-depth-percent, as a share of full speed.
+
+  boost-percent:
+    type: int
+    description: |
+      Turns on the boost: a key held past boost-depth-percent keeps
+      speeding up, to this percent of the speed its depth gives (above 100).
+      Coming back up drops the boost at once. Needs boost-ms; leave both
+      out for no boost.
+
+  boost-ms:
+    type: int
+    description: |
+      Time past boost-depth-percent to reach the full boost. It eases in,
+      so a quick deep press barely changes.
+
+  boost-depth-percent:
+    type: int
+    description: Depth the boost starts at. 90 if left out.

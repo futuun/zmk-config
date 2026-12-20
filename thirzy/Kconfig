@@ -19,28 +19,48 @@ config KSCAN_HALL_MATRIX_THREAD_PRIORITY
     default 5
     help
       Preemptible, below ZMK's work queues (cooperative) and above its
-      low-priority queue, so the scan keeps its rate under load.
+      low-priority queue.
 
 config KSCAN_HALL_MATRIX_THREAD_STACK_SIZE
     int "Scan thread stack size"
     default 2048
 
 config KSCAN_HALL_MATRIX_SAVE_DELAY_S
-    int "Seconds between learning a bottom-out and saving it"
+    int "Seconds between a bottom-out growing while typing and saving it"
     default 60
     help
-      Learned ranges are saved to settings (flash) once this long after
-      the first change, so a typing session costs one flash write.
+      Bottom-outs learned while typing are saved to settings (flash) once
+      this long after the first change, so a typing session costs one flash
+      write. A switch put back or a zero field measured saves within a
+      second.
 
 config KSCAN_HALL_MATRIX_RAW_DUMP_MS
     int "Log readings this often, in ms (0 = never)"
     default 0
     help
       Bring-up aid: logs every key's latest reading, its noise (max - min
-      since the last dump) and its depth in um, then the calibration and
-      the scan timing. Needs logging, e.g. the zmk-usb-logging snippet
-      (./build.sh debug). thirzy/tools/hall_log.py turns such a log into a
-      table per key.
+      since the last dump) and its depth in percent of travel, then the
+      calibration and the scan timing. Needs logging, e.g. the
+      zmk-usb-logging snippet (./build.sh debug). thirzy/tools/hall_log.py
+      turns such a log into a table per key.
+
+config KSCAN_HALL_MATRIX_SWEEP_LOG_MS
+    int "Log every key's average reading this often, in ms, rest frozen (0 = never)"
+    default 0
+    help
+      Bring-up aid for measuring a switch against calipers (./build.sh
+      sweep): every period, logs each key's average reading in tenths of a
+      count ("avg10") and its depth in tenths of a percent ("dep10"). Rest
+      stops following drift, so a key held part-way down for a while
+      doesn't move it.
+
+config KSCAN_HALL_MATRIX_DEPTH_LOG_MS
+    int "Log the depth of pressed keys this often, in ms (0 = never)"
+    default 0
+    help
+      Debug aid: while keys are pressed, logs how deep each one went since
+      the last line, in percent of its travel ("down K5 63% K12 88%").
+      Needs logging, like KSCAN_HALL_MATRIX_RAW_DUMP_MS.
 
 module = KSCAN_HALL_MATRIX
 module-str = kscan_hall_matrix
@@ -64,6 +84,12 @@ config THIRZY_BEHAVIOR_ANALOG_MOUSE
     bool
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_MOUSE_ENABLED
+    depends on THIRZY_ANALOG_MOUSE
+
+config THIRZY_BEHAVIOR_ANALOG_SPEED
+    bool
+    default y
+    depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_SPEED_ENABLED
     depends on THIRZY_ANALOG_MOUSE
 
 config THIRZY_INDICATOR

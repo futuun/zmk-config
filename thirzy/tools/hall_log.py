@@ -21,11 +21,13 @@ NAMES = {
 
 # Flagged when this far from the half's median (sigma: this many times it)
 REST_OFF, RANGE_OFF, SIGMA_TIMES = 0.20, 0.12, 1.5
+# A sensor's own zero field flagged when this far from ZERO_FIELD (~0.1 mm of actuation)
+ZERO_OFF = 20
 
 LINE = re.compile(r"\[(\d+):(\d+):(\d+)\.(\d+),\d+\] <(\w+)> (\w+): (.*)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-TABLE = ("rest", "bott", "range", "sigma")
-READINGS = ("raw", "p-p", "um")
+TABLE = ("rest", "bott", "range", "sigma", "zero")
+READINGS = ("raw", "p-p", "depth", "um", "avg10", "dep10")
 
 
 def new_session(t):
@@ -71,6 +73,8 @@ def add_message(session, t, level, module, msg):
             session["tables"][-1][word] = numbers
     elif module == "kscan_hall_matrix" and word == "scan":
         session["scan"].append(values.strip())
+    elif module == "kscan_hall_matrix" and word == "down":
+        pass  # depth of pressed keys every 100 ms: read the log itself
     elif module in ("kscan_hall_matrix", "thirzy_hall_cal") or level in ("wrn", "err"):
         session["events"].append((t, module, msg))
 
@@ -108,9 +112,11 @@ def keys_of(table, pp):
         if rest == -1 or bott == -1:
             keys.append(None)
             continue
-        key = {"rest": rest - ZERO_FIELD, "bott": None, "range": None, "r": None, "d0": None}
+        zero = table.get("zero", [0] * 18)[k] or ZERO_FIELD  # the sensor's own, once measured
+        key = {"rest": rest - zero, "bott": None, "range": None, "r": None, "d0": None,
+               "zero": zero - ZERO_FIELD if table.get("zero", [0] * 18)[k] else None}
         if bott > 0:
-            key["bott"] = bott - ZERO_FIELD
+            key["bott"] = bott - zero
             key["range"] = abs(table["range"][k])
             ratio = key["bott"] / key["rest"] if key["rest"] else 0
             if ratio > 1:
@@ -140,6 +146,8 @@ def outliers(keys):
                 notes.append(f"{name} {abs(key[name]) / med[name] - 1:+.0%}")
         if key["sigma"] and med["sigma"] and key["sigma"] > SIGMA_TIMES * med["sigma"]:
             notes.append(f"sigma x{key['sigma'] / med['sigma']:.1f}")
+        if key["zero"] is not None and abs(key["zero"]) > ZERO_OFF:
+            notes.append(f"zero field {key['zero']:+d}")
         if notes:
             found[n] = ", ".join(notes)
     return found, med
@@ -158,15 +166,18 @@ def print_session(path, number, session, names):
 
     keys = keys_of(table, session["pp"])
     flagged, med = outliers(keys)
-    print("key       rest  bott range     r    d0 sigma  p-p    (rest and bott above zero field)")
+    zeros = table.get("zero", [0] * 18)
+    print("key       rest  bott range     r    d0 sigma  p-p  zero    "
+          f"(rest and bott above zero field; zero: own one, from {ZERO_FIELD})")
     for n, key in enumerate(keys):
         label = f"K{n + 1:<3}{names[n]:<4}"
         if not key:
-            print(f"{label}   no switch or no sensor")
+            own = f", zero field {zeros[n] - ZERO_FIELD:+d}" if zeros[n] > 0 else ""
+            print(f"{label}   no switch or no sensor{own}")
             continue
         print(f"{label}{fmt(key['rest'], '5d')} {fmt(key['bott'], '5d')} {fmt(key['range'], '5d')} "
               f"{fmt(key['r'], '5.2f')} {fmt(key['d0'], '5.1f')} {fmt(key['sigma'], '5.1f')} "
-              f"{fmt(key['pp'], '4.0f')}{'  !' if n in flagged else ''}")
+              f"{fmt(key['pp'], '4.0f')} {fmt(key['zero'], '+5d')}{'  !' if n in flagged else ''}")
     print("median     " + "  ".join(f"{name} {value:.1f}" for name, value in med.items() if value))
     for n, note in flagged.items():
         print(f"  ! K{n + 1} {names[n]}: {note}")

@@ -3,8 +3,12 @@
 #
 #   ./build.sh          both halves and settings_reset
 #   ./build.sh debug    both halves with USB logging, and every 10 s the key
-#                       readings, calibration and scan timing, as *_debug.uf2.
+#                       readings, calibration and scan timing, and every
+#                       100 ms the depth of pressed keys, as *_debug.uf2.
 #                       Read them with: tio /dev/tty.usbmodem*
+#   ./build.sh sweep    like debug, but twice a second every key's average
+#                       reading and depth, and rest frozen: for measuring a
+#                       switch against calipers, as *_sweep.uf2
 #   ./build.sh wipe     both halves that erase their settings (pairings,
 #                       calibration) at every boot, as *_wipe.uf2. Flash,
 #                       let them boot once, then flash the normal firmware.
@@ -33,10 +37,22 @@ case "${1-}" in
         TARGETS=(thirzy_left thirzy_right)
         SUFFIX=_debug
         SNIPPETS=(-S zmk-usb-logging)
-        # Every 10 s: more often, USB logging itself delays the scan. ZMK's own
-        # debug messages drown the key readings; drop the last line for them
+        # Every 10 s: more often, USB logging itself delays the scan. Pressed
+        # keys' depth every 100 ms: one short line, only while typing. ZMK's
+        # own debug messages drown the key readings; drop the last line for them
         EXTRA_CONFIG=(
             -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
+            -DCONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS=100
+            -DCONFIG_ZMK_LOGGING_MINIMAL=y
+        )
+        ;;
+    sweep)
+        TARGETS=(thirzy_left thirzy_right)
+        SUFFIX=_sweep
+        SNIPPETS=(-S zmk-usb-logging)
+        EXTRA_CONFIG=(
+            -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
+            -DCONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS=500
             -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
@@ -47,7 +63,7 @@ case "${1-}" in
         EXTRA_CONFIG=(-DCONFIG_ZMK_SETTINGS_RESET_ON_START=y)
         ;;
     *)
-        echo "usage: $0 [debug|wipe]" >&2
+        echo "usage: $0 [debug|sweep|wipe]" >&2
         exit 1
         ;;
 esac

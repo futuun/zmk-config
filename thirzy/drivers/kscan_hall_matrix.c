@@ -18,13 +18,17 @@
  * hall_keys.c turns readings into presses, with a calibration per key:
  * - direction: which way the reading moves on a press. A released key reads
  *   above zero field with the magnet's north pole down, below it with south.
- * - rest: the released reading. Measured at boot, then corrected whenever a
- *   released key holds still (drift, a key held at boot).
+ * - rest: the released reading. Measured at boot, then follows slow drift.
  * - range: the reading change at bottom-out, learned from the deepest press
- *   and kept in settings. Until a key has bottomed out, range-min stands in.
- * Every key presses at the same depth. A dipole model of the magnet (field
- * ~ 1/distance^3) turns that depth into a share of the range that is the
- * same for every key, so a stronger or weaker magnet only scales it.
+ *   and kept in settings. Until a key has bottomed out, an assumed one
+ *   stands in.
+ * - noise: measured whenever a released key sits still. No key presses or
+ *   releases closer to rest than its noise allows.
+ * Every key presses at the same share of its travel. A dipole model of the
+ * magnet (field ~ 1/distance^3), fitted to each key's rest and bottom-out
+ * readings, turns that share into a reading, so neither the magnet's
+ * strength nor its distance matters. The fit counts from zero field, so a
+ * sensor whose zero field is off moves that key's actuation a little.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -70,16 +74,14 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 #define ACTIVE_PERIOD_US DT_PROP(NODE, active_period_us)
 #define IDLE_PERIOD_US DT_PROP(NODE, idle_period_us)
 #define IDLE_TIMEOUT_MS DT_PROP(NODE, idle_timeout_ms)
-#define TRAVEL_UM DT_PROP(NODE, travel_um)
-#define MAGNET_UM DT_PROP(NODE, magnet_rest_distance_um)
-#define ACTUATION_UM DT_PROP(NODE, actuation_um)
-#define HYSTERESIS_UM DT_PROP(NODE, release_hysteresis_um)
+#define ACTUATION_PERCENT DT_PROP(NODE, actuation_percent)
+#define HYSTERESIS_PERCENT DT_PROP(NODE, release_hysteresis_percent)
 
 BUILD_ASSERT(KEYS <= HALL_KEYS_MAX, "Too many keys");
-BUILD_ASSERT(MAGNET_UM > TRAVEL_UM, "magnet-rest-distance-um must be longer than travel-um");
-BUILD_ASSERT(ACTUATION_UM < TRAVEL_UM, "actuation-um must be shorter than travel-um");
-BUILD_ASSERT(HYSTERESIS_UM > 0 && HYSTERESIS_UM < ACTUATION_UM,
-             "release-hysteresis-um must be between 0 and actuation-um");
+BUILD_ASSERT(ACTUATION_PERCENT >= 0 && ACTUATION_PERCENT < 100,
+             "actuation-percent must be between 0 and 99");
+BUILD_ASSERT(HYSTERESIS_PERCENT >= 0 && HYSTERESIS_PERCENT <= ACTUATION_PERCENT,
+             "release-hysteresis-percent must be between 0 and actuation-percent");
 BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
                  DT_PROP(NODE, range_min) <= DT_PROP(NODE, range_max) &&
                  DT_PROP(NODE, range_max) <= UINT16_MAX,
@@ -108,22 +110,27 @@ static const struct adc_dt_spec rows[] = {
 #define TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
 static const uint32_t transform_map[] = DT_PROP(TRANSFORM, map);
 
-/* Depth in um of each pressed key, 0 otherwise. Read without the lock */
-static atomic_t depth_um[KEYS];
+/* Depth of each pressed key in tenths of a percent of its travel, 0 otherwise. Read without the lock */
+static atomic_t depth[KEYS];
+
+/* Actuation each key should have, in percent (-1: the default). Set without the lock */
+static atomic_t want_actuation[KEYS];
+static atomic_t actuation_changed;
 
 static void report(struct hall_keys *hk, int k, bool pressed);
 #if IS_ENABLED(CONFIG_SETTINGS)
-static void schedule_save(struct hall_keys *hk);
+static void schedule_save(struct hall_keys *hk, bool soon);
 static void save_soon(void);
 #endif
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
 static void notify(struct hall_keys *hk, int k, enum hall_event event);
 #endif
 
-static struct hall_keys_config keys_config = {
+static const struct hall_keys_config keys_config = {
     .zero_field = DT_PROP(NODE, zero_field),
     .range_min = DT_PROP(NODE, range_min),
     .range_max = DT_PROP(NODE, range_max),
+    .rest_frozen = CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0,
 };
 
 static struct hall_key key_state[KEYS];
@@ -199,15 +206,17 @@ static void log_keys(const char *label, const int32_t *values) {
 
 /*
  * Rest, bottom-out reading (0: not pressed down fully yet), range (negative:
- * the reading falls on a press) and noise at rest in tenths of a count (0:
- * not measured yet). -1: no sensor output, or no switch.
+ * the reading falls on a press), noise at rest in tenths of a count (0: not
+ * measured yet) and the sensor's own zero field (0: its switch hasn't been
+ * out yet). -1: no sensor output, or no switch.
  */
 static void log_calibration(void) {
-    int32_t rest[KEYS], bottom[KEYS], range[KEYS], sigma[KEYS];
+    int32_t rest[KEYS], bottom[KEYS], range[KEYS], sigma[KEYS], zero[KEYS];
 
     for (int k = 0; k < KEYS; k++) {
         const struct hall_key *key = &key_state[k];
 
+        zero[k] = key->zero;
         if (key->dead || key->no_switch) {
             rest[k] = bottom[k] = range[k] = sigma[k] = -1;
             continue;
@@ -222,6 +231,7 @@ static void log_calibration(void) {
     log_keys("bott", bottom);
     log_keys("range", range);
     log_keys("sigma", sigma);
+    log_keys("zero", zero);
 }
 
 static void cols_off(void) {
@@ -300,7 +310,8 @@ static int measure_rest(void) {
 
 void thirzy_hall_matrix_recalibrate(void) { atomic_set(&hall.recalibrate, 1); }
 
-int thirzy_hall_matrix_position_depth_um(uint32_t position) {
+/* This half's key at a keymap position, or -1 */
+static int position_key(uint32_t position) {
     if (position >= ARRAY_SIZE(transform_map)) {
         return -1;
     }
@@ -308,10 +319,32 @@ int thirzy_hall_matrix_position_depth_um(uint32_t position) {
     int row = (int)(transform_map[position] >> 8) - DT_PROP(TRANSFORM, row_offset);
     int col = (int)(transform_map[position] & 0xff) - DT_PROP(TRANSFORM, col_offset);
 
-    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) {
-        return -1;
+    return row < 0 || row >= ROWS || col < 0 || col >= COLS ? -1 : KEY_INDEX(row, col);
+}
+
+int thirzy_hall_matrix_position_depth(uint32_t position) {
+    int k = position_key(position);
+
+    return k < 0 ? -1 : (int)atomic_get(&depth[k]);
+}
+
+void thirzy_hall_matrix_set_actuation(uint32_t position, int percent) {
+    int k = position_key(position);
+
+    percent = CLAMP(percent, -1, 99);
+    if (k >= 0 && atomic_set(&want_actuation[k], percent) != percent) {
+        atomic_set(&actuation_changed, 1);
     }
-    return atomic_get(&depth_um[KEY_INDEX(row, col)]);
+}
+
+/* Each key's actuation as asked for, the release hysteresis below it */
+static void apply_actuation(void) {
+    for (int k = 0; k < KEYS; k++) {
+        int percent = (int)atomic_get(&want_actuation[k]);
+        int press = percent < 0 ? ACTUATION_PERCENT : percent;
+
+        hall_key_set_actuation(&hall.keys, k, press, press - MIN(press, HYSTERESIS_PERCENT));
+    }
 }
 
 /*
@@ -324,9 +357,9 @@ static void update_depths(void) {
         const struct hall_key *key = &key_state[k];
         int32_t d = key->dir * ((int32_t)hall.raw[k] - key->rest);
 
-        atomic_set(&depth_um[k], !key->dead && !key->no_switch && d > key->release_at
-                                     ? hall_depth_um(key, hall.raw[k], MAGNET_UM, TRAVEL_UM)
-                                     : 0);
+        atomic_set(&depth[k], !key->dead && !key->no_switch && d > key->release_at
+                                  ? hall_key_depth(&hall.keys, k, hall.raw[k])
+                                  : 0);
     }
 }
 
@@ -366,12 +399,24 @@ struct stored {
     struct stored_key key[KEYS];
 } __packed;
 
+/* Each sensor's own zero field (0: not measured), kept apart so the ranges stay readable */
+#define STORED_ZERO_VERSION 1
+
+struct stored_zero {
+    uint8_t version;
+    uint8_t keys;
+    uint16_t zero[KEYS];
+} __packed;
+
 /* Filled by the settings loader, then read once by the scan thread */
 static struct stored stored;
 static atomic_t stored_ready;
+static struct stored_zero stored_zero;
+static atomic_t stored_zero_ready;
 
 static void save_calibration(struct k_work *work) {
     struct stored blob = {.version = STORED_VERSION, .keys = KEYS};
+    struct stored_zero zeros = {.version = STORED_ZERO_VERSION, .keys = KEYS};
 
     k_mutex_lock(&hall.lock, K_FOREVER);
     for (int k = 0; k < KEYS; k++) {
@@ -383,10 +428,14 @@ static void save_calibration(struct k_work *work) {
             .flags = key->learned ? STORED_LEARNED : 0,
         };
         key->saved_range = key->range;
+        zeros.zero[k] = key->zero;
     }
     k_mutex_unlock(&hall.lock);
 
     int err = settings_save_one("hall/cal", &blob, sizeof(blob));
+    if (!err) {
+        err = settings_save_one("hall/zero", &zeros, sizeof(zeros));
+    }
     if (err) {
         LOG_ERR("Saving the calibration failed (%d)", err);
     } else {
@@ -396,12 +445,16 @@ static void save_calibration(struct k_work *work) {
 
 static K_WORK_DELAYABLE_DEFINE(save_work, save_calibration);
 
-static void schedule_save(struct hall_keys *hk) {
+static void save_soon(void) { k_work_reschedule(&save_work, K_SECONDS(1)); }
+
+static void schedule_save(struct hall_keys *hk, bool soon) {
+    if (soon) {
+        save_soon();
+        return;
+    }
     /* A pending save keeps its time, so a typing session saves once */
     k_work_schedule(&save_work, K_SECONDS(CONFIG_KSCAN_HALL_MATRIX_SAVE_DELAY_S));
 }
-
-static void save_soon(void) { k_work_reschedule(&save_work, K_SECONDS(1)); }
 
 /* Stored ranges, for the keys whose magnet still faces the same way */
 static void apply_stored(void) {
@@ -429,8 +482,38 @@ static void apply_stored(void) {
     log_calibration();
 }
 
+static void apply_stored_zero(void) {
+    if (stored_zero.version != STORED_ZERO_VERSION || stored_zero.keys != KEYS) {
+        LOG_WRN("Ignoring the stored zero fields (version %d, %d keys)", stored_zero.version,
+                stored_zero.keys);
+        return;
+    }
+
+    for (int k = 0; k < KEYS; k++) {
+        if (stored_zero.zero[k]) {
+            hall_key_set_zero(&hall.keys, k, stored_zero.zero[k]);
+        }
+    }
+}
+
 static int settings_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg) {
     const char *next;
+
+    if (settings_name_steq(name, "zero", &next) && !next) {
+        if (len != sizeof(stored_zero)) {
+            LOG_WRN("Ignoring the stored zero fields (%zu bytes, expected %zu)", len,
+                    sizeof(stored_zero));
+            return 0;
+        }
+
+        int rc = read_cb(cb_arg, &stored_zero, sizeof(stored_zero));
+        if (rc < 0) {
+            return rc;
+        }
+
+        atomic_set(&stored_zero_ready, 1);
+        return 0;
+    }
 
     if (!settings_name_steq(name, "cal", &next) || next) {
         return -ENOENT;
@@ -485,8 +568,9 @@ static void dump_scan_time(uint32_t us) {
 }
 
 /*
- * Every key's latest reading, noise (max - min since the last dump) and depth,
- * then the calibration (the boot log is usually missed) and the scan timing
+ * Every key's latest reading, noise (max - min since the last dump) and depth
+ * (percent of travel), then the calibration (the boot log is usually missed)
+ * and the scan timing
  */
 static void dump_readings(int64_t now) {
     for (int k = 0; k < KEYS; k++) {
@@ -499,18 +583,18 @@ static void dump_readings(int64_t now) {
     }
     dump.next = now + CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS;
 
-    int32_t raw[KEYS], noise[KEYS], depth[KEYS];
+    int32_t raw[KEYS], noise[KEYS], percent[KEYS];
 
     for (int k = 0; k < KEYS; k++) {
         raw[k] = hall.raw[k];
         noise[k] = dump.hi[k] - dump.lo[k];
-        depth[k] = key_state[k].dead || key_state[k].no_switch
-                       ? -1
-                       : hall_depth_um(&key_state[k], raw[k], MAGNET_UM, TRAVEL_UM);
+        percent[k] = key_state[k].dead || key_state[k].no_switch
+                         ? -1
+                         : hall_key_depth(&hall.keys, k, raw[k]) / 10;
     }
     log_keys("raw", raw);
     log_keys("p-p", noise);
-    log_keys("um", depth);
+    log_keys("depth", percent);
     log_calibration();
     LOG_INF("scan  average %u us, longest %u us, woke up to %u us late, %d late",
             dump.scans ? dump.scan_sum_us / dump.scans : 0, dump.scan_max_us, dump.woke_max_us,
@@ -520,6 +604,79 @@ static void dump_readings(int64_t now) {
 }
 
 #endif /* CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0 */
+
+#if CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0
+
+static struct {
+    uint32_t sum[KEYS];
+    uint32_t scans;
+    int64_t next;
+} sweep;
+
+/* Every key's average reading over the period (tenths of a count) and its depth (tenths of a percent) */
+static void log_sweep(int64_t now) {
+    for (int k = 0; k < KEYS; k++) {
+        sweep.sum[k] += hall.raw[k];
+    }
+    sweep.scans++;
+
+    if (now < sweep.next) {
+        return;
+    }
+    sweep.next = now + CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS;
+
+    int32_t avg10[KEYS], depth10[KEYS];
+
+    for (int k = 0; k < KEYS; k++) {
+        avg10[k] = (sweep.sum[k] * 10 + sweep.scans / 2) / sweep.scans;
+        depth10[k] = key_state[k].dead || key_state[k].no_switch
+                         ? -1
+                         : hall_key_depth(&hall.keys, k, (avg10[k] + 5) / 10);
+        sweep.sum[k] = 0;
+    }
+    sweep.scans = 0;
+
+    log_keys("avg10", avg10);
+    log_keys("dep10", depth10);
+}
+
+#endif /* CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0 */
+
+#if CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS > 0
+
+/* Each key's deepest depth while pressed since the last line, in tenths of a percent */
+static int32_t depth_peak[KEYS];
+static int64_t next_depth_log;
+
+/* "down K5 63% K12 88%": how deep the keys pressed since the last line went */
+static void log_depths(int64_t now) {
+    for (int k = 0; k < KEYS; k++) {
+        if (key_state[k].pressed) {
+            depth_peak[k] = MAX(depth_peak[k], (int32_t)atomic_get(&depth[k]));
+        }
+    }
+
+    if (now < next_depth_log) {
+        return;
+    }
+    next_depth_log = now + CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS;
+
+    /* Room for every key at 100% */
+    char line[200];
+    int len = 0;
+
+    for (int k = 0; k < KEYS; k++) {
+        if (depth_peak[k] > 0) {
+            len += snprintk(line + len, sizeof(line) - len, " K%d %d%%", k + 1, depth_peak[k] / 10);
+            depth_peak[k] = 0;
+        }
+    }
+    if (len > 0) {
+        LOG_INF("down%s", line);
+    }
+}
+
+#endif /* CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS > 0 */
 
 static int64_t uptime_us(void) { return k_ticks_to_us_floor64(k_uptime_ticks()); }
 
@@ -557,6 +714,9 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         int64_t now = k_uptime_get();
 
 #if IS_ENABLED(CONFIG_SETTINGS)
+        if (atomic_cas(&stored_zero_ready, 1, 0)) {
+            apply_stored_zero();
+        }
         if (atomic_cas(&stored_ready, 1, 0)) {
             apply_stored();
         }
@@ -565,6 +725,10 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         if (now >= hall.next_adc_calibration) {
             adc_calibrate();
             hall.next_adc_calibration = now + ADC_CALIBRATE_PERIOD_MS;
+        }
+
+        if (atomic_cas(&actuation_changed, 1, 0)) {
+            apply_actuation();
         }
 
         bool any_down = false;
@@ -581,6 +745,12 @@ static void scan_thread(void *p1, void *p2, void *p3) {
             any_down = hall_keys_process(&hall.keys, hall.raw, now);
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
             dump_readings(now);
+#endif
+#if CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS > 0
+            log_depths(now);
+#endif
+#if CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0
+            log_sweep(now);
 #endif
         } else if (now >= hall.next_error_log) {
             LOG_ERR("Scan failed (%d)", err);
@@ -728,8 +898,10 @@ static int hall_init(const struct device *dev) {
         return err;
     }
 
-    keys_config.press_frac = hall_depth_frac(ACTUATION_UM, MAGNET_UM, TRAVEL_UM);
-    keys_config.release_frac = hall_depth_frac(ACTUATION_UM - HYSTERESIS_UM, MAGNET_UM, TRAVEL_UM);
+    for (int k = 0; k < KEYS; k++) {
+        atomic_set(&want_actuation[k], -1);
+    }
+    apply_actuation();
 
     k_mutex_init(&hall.lock);
     k_sem_init(&hall.resume, 0, 1);

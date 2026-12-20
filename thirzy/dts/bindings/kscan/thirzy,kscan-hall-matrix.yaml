@@ -13,12 +13,14 @@ description: |
   Keys are numbered down the columns (key n = (n - 1) % rows, column
   (n - 1) / rows), like the board's silkscreen.
 
-  Each key presses at one depth for every key (actuation-um). Readings are
-  turned into depths with a dipole model of the magnet and a calibration
-  per key (rest, bottom-out range, magnet polarity) that the driver learns
-  by itself and keeps in settings. The depth defaults fit a Gateron Jade
-  Pro/Max magnet read through 1.6 mm FR4; ADC counts assume 12 bits with
-  the sensors' supply as full scale.
+  Every key presses at the same share of its travel (actuation-percent),
+  except keys bound to &amv/&asc on the active layer, which use theirs. The
+  driver learns each key's rest, bottom-out, magnet polarity and noise by
+  itself (and its sensor's zero field, once its switch has been out),
+  keeps the bottom-outs, polarities and zero fields in settings, and fits a
+  model of the magnet (field ~ 1/distance^3) to each key to turn readings
+  into travel. ADC counts assume 12
+  bits with the sensors' supply as full scale.
 
 compatible: "thirzy,kscan-hall-matrix"
 
@@ -69,40 +71,34 @@ properties:
       ADC reading at zero field (sensor output at VCC/2). Tells which magnet
       pole faces a sensor: a released key reads above it with the north pole
       down. 2048 with the ratiometric setup (VDD/4 reference, 1/4 gain);
-      1877 with the internal 0.6 V reference and 1/6 gain.
+      1877 with the internal 0.6 V reference and 1/6 gain. The travel model
+      counts from it: a sensor whose zero field is 14 counts off (the most
+      seen on rev 1) moves its key's actuation by up to 0.07 mm. Once a
+      key's switch has been out for 5 s, it uses its sensor's own.
 
-  travel-um:
+  actuation-percent:
     type: int
-    default: 3500
-    description: Switch travel from rest to bottom-out.
-
-  magnet-rest-distance-um:
-    type: int
-    default: 7800
+    default: 57
     description: |
-      Distance from the switch magnet to the sensor at rest, for the dipole
-      model (field falling as 1/distance^3) that turns depths into readings.
-      7800 fits a Jade Pro through 1.6 mm FR4, 4300 at bottom-out.
+      Depth at which a key presses, in percent of its travel (57 is 2.0 mm
+      of 3.5). No key presses closer to rest than 9 times its noise (about
+      10% of the travel on rev 1), so 0 means as shallow as noise allows.
+      Keys bound to &amv/&asc on the active layers use that behavior's
+      actuation-percent instead.
 
-  actuation-um:
+  release-hysteresis-percent:
     type: int
-    default: 2000
-    description: Depth at which a key presses, from the top of travel.
-
-  release-hysteresis-um:
-    type: int
-    default: 200
-    description: A pressed key releases once it rises this far above the actuation depth.
+    default: 6
+    description: |
+      A pressed key releases once it rises this far above the actuation
+      point, but never closer to rest than 6 times its noise.
 
   range-min:
     type: int
     default: 450
     description: |
-      Reading change from rest to bottom-out (ADC counts) assumed for a key
-      that hasn't been pressed down fully yet. Keep it below every key's
-      real range: such a key then presses a little early, never late. Rev 1
-      with Jade Max measured 717-792 with taped switches, 603-648 in the
-      case.
+      Smallest reading change from rest to bottom-out (ADC counts) a key can
+      have, assumed or learned. Rev 1 with Jade Max measures 601-861.
 
   range-max:
     type: int
