@@ -41,6 +41,7 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `src/behavior_analog_speed.c` | `&aspd`: hold for a slower or faster mouse |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 | `tools/hall_log.py` | Debug log to a table per key, and its events |
+| `tools/settle_sweep.py` | One-off firmware measuring the sensors' settle after EN, and a reader for its log |
 
 ## Key feel
 
