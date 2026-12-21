@@ -13,7 +13,6 @@
 
 #include <dt-bindings/zmk/matrix_transform.h>
 #include <physical_layouts.dtsi>
-#include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/adc/nrf-saadc.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
@@ -103,8 +102,11 @@
      */
     kscan0: kscan {
         compatible = "thirzy,kscan-hall-matrix";
-        io-channels = <&adc 1>, <&adc 2>, <&adc 3>;
+        // ROW1 D0 (P0.02), ROW2 D1 (P0.03), ROW3 D2 (P0.28), the same on both halves
+        row-inputs = <NRF_SAADC_AIN0 NRF_SAADC_AIN1 NRF_SAADC_AIN4>;
         settle-us = <50>;
+        // Rev 1: σ 2.6 counts without averaging, 2.0 with 2x, 1.5 with 4x (r-os*.log)
+        oversample = <2>;
     };
 
     /* Cursor and scroll speed from key depth, for &amv and &asc */
@@ -153,41 +155,16 @@
 };
 
 /*
- * Rows, the same pins on both halves. VDD/4 reference with 1/4 gain makes
- * the full scale VDD, which also feeds the sensors: readings stay put as
- * the cell sags, and zero field (VCC/2) reads 2048. 12 bits: one count is
- * ~0.8 mV, ~0.054 mT. Channel 0 belongs to ZMK's battery driver (AIN7).
+ * The key scan drives the SAADC itself, so Zephyr's ADC driver stays out,
+ * and so does ZMK's battery reading (vbatt): no battery level or low-battery
+ * cutoff for now.
  */
 &adc {
-    #address-cells = <1>;
-    #size-cells = <0>;
+    status = "disabled";
+};
 
-    channel@1 {
-        reg = <1>;
-        zephyr,gain = "ADC_GAIN_1_4";
-        zephyr,reference = "ADC_REF_VDD_1_4";
-        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
-        zephyr,input-positive = <NRF_SAADC_AIN0>; // ROW1: D0, P0.02
-        zephyr,resolution = <12>;
-    };
-
-    channel@2 {
-        reg = <2>;
-        zephyr,gain = "ADC_GAIN_1_4";
-        zephyr,reference = "ADC_REF_VDD_1_4";
-        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
-        zephyr,input-positive = <NRF_SAADC_AIN1>; // ROW2: D1, P0.03
-        zephyr,resolution = <12>;
-    };
-
-    channel@3 {
-        reg = <3>;
-        zephyr,gain = "ADC_GAIN_1_4";
-        zephyr,reference = "ADC_REF_VDD_1_4";
-        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 3)>;
-        zephyr,input-positive = <NRF_SAADC_AIN4>; // ROW3: D2, P0.28
-        zephyr,resolution = <12>;
-    };
+&vbatt {
+    status = "disabled";
 };
 
 /*
@@ -215,16 +192,11 @@
     };
 };
 
-/*
- * Battery divider (1M/510k on P0.31): kept on. Seeed warns P0.14 must be
- * low while charging, and ZMK's driver would let go of it between samples.
- * Costs ~2.8 uA.
- */
-&vbatt {
-    /delete-property/ power-gpios;
-};
-
 &gpio0 {
+    /*
+     * Battery divider (1M/510k on P0.31) kept on: Seeed warns P0.14 must be
+     * low while charging. Costs ~2.8 uA.
+     */
     vbat-enable {
         gpio-hog;
         gpios = <14 GPIO_ACTIVE_HIGH>;

@@ -9,10 +9,13 @@
  * before the next one on, and nothing else ever turns one on.
  *
  * A scan enables a column, waits for its sensors to settle, samples every
- * row in one SAADC scan and turns the column off again. The wait is a busy
- * wait: it is shorter than a kernel tick, and a column left on longer costs
- * more current than the CPU does. A thread repeats the scan at the active
- * rate while keys are in use and at the idle rate otherwise. Analog keys
+ * row in one SAADC scan and turns the column off again. The driver programs
+ * the SAADC itself, and nothing else uses it. TIMER2 times each settle and
+ * starts the SAADC through a PPI channel, and the SAADC's interrupt moves on
+ * to the next column, so the CPU is free during a scan. The system timer's
+ * interrupt starts a scan every period: the active one while keys are in
+ * use, the idle one otherwise. A thread processes the newest finished scan
+ * when it gets to run, so its delays don't hold up the scans. Analog keys
  * can't raise an interrupt, so the scan never stops: there is no sleep.
  *
  * hall_keys.c turns readings into presses, with a calibration per key:
@@ -35,18 +38,24 @@
 
 #define DT_DRV_COMPAT thirzy_kscan_hall_matrix
 
+#include <string.h>
+
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/kscan.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
+#include <hal/nrf_saadc.h>
+#include <hal/nrf_timer.h>
+#include <nrfx_ppi.h>
 
 #include <thirzy/hall_matrix.h>
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
@@ -61,7 +70,7 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 
 #define NODE DT_DRV_INST(0)
 
-#define ROWS DT_PROP_LEN(NODE, io_channels)
+#define ROWS DT_PROP_LEN(NODE, row_inputs)
 #define COLS DT_PROP_LEN(NODE, col_gpios)
 #define KEYS (ROWS * COLS)
 
@@ -74,10 +83,14 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 #define ACTIVE_PERIOD_US DT_PROP(NODE, active_period_us)
 #define IDLE_PERIOD_US DT_PROP(NODE, idle_period_us)
 #define IDLE_TIMEOUT_MS DT_PROP(NODE, idle_timeout_ms)
+#define OVERSAMPLE DT_PROP(NODE, oversample)
 #define ACTUATION_PERCENT DT_PROP(NODE, actuation_percent)
 #define HYSTERESIS_PERCENT DT_PROP(NODE, release_hysteresis_percent)
 
 BUILD_ASSERT(KEYS <= HALL_KEYS_MAX, "Too many keys");
+BUILD_ASSERT(ROWS <= ARRAY_SIZE(NRF_SAADC->CH), "One SAADC channel per row");
+BUILD_ASSERT(OVERSAMPLE >= 1 && OVERSAMPLE <= 256 && (OVERSAMPLE & (OVERSAMPLE - 1)) == 0,
+             "oversample must be a power of two from 1 to 256");
 BUILD_ASSERT(ACTUATION_PERCENT >= 0 && ACTUATION_PERCENT < 100,
              "actuation-percent must be between 0 and 99");
 BUILD_ASSERT(HYSTERESIS_PERCENT >= 0 && HYSTERESIS_PERCENT <= ACTUATION_PERCENT,
@@ -94,17 +107,24 @@ BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
 /* Recalibration first waits for the finger to leave the key */
 #define RECALIBRATE_DELAY_MS 500
 
-/* SAADC offset calibration, repeated for temperature drift */
-#define ADC_CALIBRATE_PERIOD_MS (5 * 60 * 1000)
+#define CALIBRATE_TIMEOUT_US 5000
+/* START and STOP take a few microseconds */
+#define TASK_TIMEOUT_US 100
+
+/* Times the settle; the Bluetooth controller uses TIMER0 and TIMER1 */
+#define SCAN_TIMER NRF_TIMER2
+/* A whole scan takes well under this */
+#define SCAN_TIMEOUT_MS 10
+
+#define ADC_NODE DT_NODELABEL(adc)
 
 #define ERROR_LOG_PERIOD_MS 1000
 
 static const struct gpio_dt_spec cols[] = {
     DT_FOREACH_PROP_ELEM_SEP(NODE, col_gpios, GPIO_DT_SPEC_GET_BY_IDX, (, ))};
 
-#define ROW_ADC(node_id, prop, idx) ADC_DT_SPEC_GET_BY_IDX(node_id, idx)
-static const struct adc_dt_spec rows[] = {
-    DT_FOREACH_PROP_ELEM_SEP(NODE, io_channels, ROW_ADC, (, ))};
+/* SAADC input of each row (NRF_SAADC_AINx, the same numbers as its PSELP register) */
+static const uint8_t row_inputs[] = DT_PROP(NODE, row_inputs);
 
 /* Keymap position to key on this half: the layout's RC(row, col), minus this half's offsets */
 #define TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
@@ -140,20 +160,36 @@ static struct {
     kscan_callback_t callback;
     atomic_t enabled;
 
-    /* Held for a whole scan and whatever touches the keys */
+    /* Held while a scan is processed, and by whatever touches the keys */
     struct k_mutex lock;
     bool suspended;
     struct k_sem resume;
     atomic_t recalibrate;
 
-    struct adc_sequence seq;
-    int16_t samples[ROWS];
-    /* Index into samples[] of each row: the SAADC orders a scan by channel id */
-    uint8_t slot[ROWS];
+    /* The SAADC writes each column's rows here, column after column */
+    int16_t samples[KEYS];
+    /* Takes what a calibration leaves behind */
+    int16_t scratch[2];
+    /* Starts a scan every period, in the system timer's interrupt */
+    struct k_timer tick;
+    uint32_t period_us;
+    /* Column being read by the hardware; COLS while no scan runs */
+    volatile int scan_col;
+    uint32_t scan_start;
+    /* The newest finished scan, for the thread */
+    struct k_spinlock ready_lock;
+    uint16_t ready[KEYS];
+    bool fresh;
+    /* Kept until the thread resets the scans */
+    int scan_err;
+    uint32_t scan_us;
+    uint32_t done_at;
+    struct k_sem scan_done;
+    /* Scans the thread never got to: overwritten, or skipped while one still ran */
+    atomic_t missed;
     uint16_t raw[KEYS];
     struct hall_keys keys;
 
-    int64_t next_adc_calibration;
     int64_t next_error_log;
 } hall = {
     .keys =
@@ -240,31 +276,262 @@ static void cols_off(void) {
     }
 }
 
-/* SAADC offset calibration. Every column is off, so the rows just read ~0 V */
-static int adc_calibrate(void) {
-    hall.seq.calibrate = true;
-    int err = adc_read(rows[0].dev, &hall.seq);
-    hall.seq.calibrate = false;
+/* Look again once the time is up: the thread may have been preempted meanwhile */
+static bool saadc_wait(nrf_saadc_event_t event, uint32_t timeout_us) {
+    uint32_t start = k_cycle_get_32();
 
-    return err;
-}
-
-/* One pass over the matrix, a column at a time. Called with the lock held */
-static int scan(void) {
-    for (int c = 0; c < COLS; c++) {
-        gpio_pin_set_dt(&cols[c], 1);
-        k_busy_wait(SETTLE_US);
-        int err = adc_read(rows[0].dev, &hall.seq);
-        gpio_pin_set_dt(&cols[c], 0);
-
-        if (err) {
-            return err;
-        }
-
-        for (int r = 0; r < ROWS; r++) {
-            hall.raw[KEY_INDEX(r, c)] = MAX(hall.samples[hall.slot[r]], 0);
+    while (!nrf_saadc_event_check(NRF_SAADC, event)) {
+        if (k_cyc_to_us_floor32(k_cycle_get_32() - start) > timeout_us) {
+            return nrf_saadc_event_check(NRF_SAADC, event);
         }
     }
+    return true;
+}
+
+/*
+ * Resets and calibrates the SAADC, then sets up one channel per row.
+ * Reference VDD/4 with gain 1/4 makes full scale VDD, which also feeds the
+ * sensors: readings are ratiometric, and zero field reads 2048.
+ * Oversampling in a scan needs every channel to burst through its samples.
+ *
+ * Calibration can leave samples behind that the next START writes first.
+ * Without a STOP, every reading after that lands on the next key for good.
+ * So, as in nrfx, a scratch buffer takes them and a STOP drops the rest.
+ * Stopping or disabling the SAADC with several channels on leaves ~0.4 mA
+ * flowing (nRF52840 errata 241 and 276), so this all happens before any
+ * channel is set up, and the scan never stops it. The reset first is those
+ * errata's workaround, and clears whatever a failed scan left.
+ */
+static int saadc_init(void) {
+    nrf_saadc_disable(NRF_SAADC);
+    uint32_t keep0 = *(volatile uint32_t *)0x40007640ul;
+    uint32_t keep1 = *(volatile uint32_t *)0x40007644ul;
+    uint32_t keep2 = *(volatile uint32_t *)0x40007648ul;
+    *(volatile uint32_t *)0x40007FFCul = 0ul;
+    (void)*(volatile uint32_t *)0x40007FFCul;
+    *(volatile uint32_t *)0x40007FFCul = 1ul;
+    *(volatile uint32_t *)0x40007640ul = keep0;
+    *(volatile uint32_t *)0x40007644ul = keep1;
+    *(volatile uint32_t *)0x40007648ul = keep2;
+
+    nrf_saadc_resolution_set(NRF_SAADC, NRF_SAADC_RESOLUTION_12BIT);
+    nrf_saadc_enable(NRF_SAADC);
+
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_CALIBRATEDONE);
+    nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_CALIBRATEOFFSET);
+    if (!saadc_wait(NRF_SAADC_EVENT_CALIBRATEDONE, CALIBRATE_TIMEOUT_US)) {
+        return -ETIMEDOUT;
+    }
+
+    nrf_saadc_buffer_init(NRF_SAADC, hall.scratch, ARRAY_SIZE(hall.scratch));
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_STARTED);
+    nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_START);
+    if (!saadc_wait(NRF_SAADC_EVENT_STARTED, TASK_TIMEOUT_US)) {
+        return -ETIMEDOUT;
+    }
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_STOPPED);
+    nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_STOP);
+    if (!saadc_wait(NRF_SAADC_EVENT_STOPPED, TASK_TIMEOUT_US)) {
+        return -ETIMEDOUT;
+    }
+
+    const nrf_saadc_channel_config_t channel = {
+        .resistor_p = NRF_SAADC_RESISTOR_DISABLED,
+        .resistor_n = NRF_SAADC_RESISTOR_DISABLED,
+        .gain = NRF_SAADC_GAIN1_4,
+        .reference = NRF_SAADC_REFERENCE_VDD4,
+        .acq_time = NRF_SAADC_ACQTIME_3US,
+        .mode = NRF_SAADC_MODE_SINGLE_ENDED,
+        .burst = OVERSAMPLE > 1 ? NRF_SAADC_BURST_ENABLED : NRF_SAADC_BURST_DISABLED,
+    };
+
+    nrf_saadc_oversample_set(NRF_SAADC, LOG2(OVERSAMPLE));
+    for (int r = 0; r < ROWS; r++) {
+        nrf_saadc_channel_init(NRF_SAADC, r, &channel);
+        nrf_saadc_channel_input_set(NRF_SAADC, r, row_inputs[r], NRF_SAADC_INPUT_DISABLED);
+    }
+
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_END);
+    nrf_saadc_int_enable(NRF_SAADC, NRF_SAADC_INT_END);
+    return 0;
+}
+
+/* Column c on, and its rows sampled once the settle time is up (TIMER2 -> PPI -> SAMPLE) */
+static void start_column(int c) {
+    nrf_saadc_buffer_init(NRF_SAADC, &hall.samples[c * ROWS], ROWS);
+    nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_START);
+    gpio_pin_set_dt(&cols[c], 1);
+    nrf_timer_event_clear(SCAN_TIMER, NRF_TIMER_EVENT_COMPARE0);
+    nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_START);
+}
+
+/* Hands a finished scan to the thread. In interrupt context */
+static void scan_finished(int err) {
+    K_SPINLOCK(&hall.ready_lock) {
+        if (hall.fresh) {
+            atomic_inc(&hall.missed);
+        }
+        if (err) {
+            hall.scan_err = err;
+        } else {
+            for (int c = 0; c < COLS; c++) {
+                for (int r = 0; r < ROWS; r++) {
+                    hall.ready[KEY_INDEX(r, c)] = MAX(hall.samples[c * ROWS + r], 0);
+                }
+            }
+        }
+        hall.done_at = k_cycle_get_32();
+        hall.scan_us = k_cyc_to_us_floor32(hall.done_at - hall.scan_start);
+        hall.fresh = true;
+    }
+    k_sem_give(&hall.scan_done);
+}
+
+/* Starts a scan, unless the last one still runs. In the system timer's interrupt */
+static void scan_tick(struct k_timer *timer) {
+    if (hall.scan_col < COLS) {
+        atomic_inc(&hall.missed);
+        return;
+    }
+    hall.scan_start = k_cycle_get_32();
+    hall.scan_col = 0;
+    start_column(0);
+}
+
+/* A column's rows are in: that column off, then the next one on or the scan done */
+static void saadc_isr(const void *arg) {
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_END);
+
+    int c = hall.scan_col;
+    if (c >= COLS) {
+        return;
+    }
+
+    gpio_pin_set_dt(&cols[c], 0);
+
+    /* Full before this column's SAMPLE, or before its last row: readings on the wrong keys */
+    if (!nrf_timer_event_check(SCAN_TIMER, NRF_TIMER_EVENT_COMPARE0) ||
+        nrf_saadc_busy_check(NRF_SAADC)) {
+        k_timer_stop(&hall.tick);
+        hall.scan_col = COLS;
+        scan_finished(-EIO);
+        return;
+    }
+
+    hall.scan_col = ++c;
+    if (c < COLS) {
+        start_column(c);
+    } else {
+        scan_finished(0);
+    }
+}
+
+static void scans_start(void) {
+    k_timer_start(&hall.tick, K_USEC(hall.period_us), K_USEC(hall.period_us));
+}
+
+/*
+ * Stops the scans, cuts short the one running and resets the SAADC, so
+ * nothing of it reaches the next scan. Scans start again unless suspended.
+ * Called with the lock held.
+ */
+static void scans_reset(void) {
+    k_timer_stop(&hall.tick);
+    hall.scan_col = COLS;
+    nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_STOP);
+    nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_CLEAR);
+    cols_off();
+    /* If this fails too, so does the next scan */
+    saadc_init();
+
+    K_SPINLOCK(&hall.ready_lock) {
+        hall.fresh = false;
+        hall.scan_err = 0;
+    }
+    k_sem_reset(&hall.scan_done);
+
+    if (!hall.suspended) {
+        scans_start();
+    }
+}
+
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+static void dump_scan_time(uint32_t scan_us, uint32_t after_us);
+#endif
+
+/*
+ * Waits for the next scan and takes its readings into raw[]. Returns with
+ * the lock held, also on failure: -EAGAIN while suspended, or a failed scan
+ * (-EIO: out of step), after which the scans are reset.
+ */
+static int next_scan(void) {
+    for (;;) {
+        bool done =
+            k_sem_take(&hall.scan_done, K_USEC(hall.period_us + SCAN_TIMEOUT_MS * 1000)) == 0;
+
+        k_mutex_lock(&hall.lock, K_FOREVER);
+        if (hall.suspended) {
+            return -EAGAIN;
+        }
+
+        int err = done ? 0 : -ETIMEDOUT;
+        bool fresh = false;
+        uint32_t scan_us = 0, after_us = 0;
+
+        K_SPINLOCK(&hall.ready_lock) {
+            if (done) {
+                err = hall.scan_err;
+            }
+            fresh = hall.fresh;
+            if (!err && fresh) {
+                memcpy(hall.raw, hall.ready, sizeof(hall.raw));
+                hall.fresh = false;
+                scan_us = hall.scan_us;
+                after_us = k_cyc_to_us_floor32(k_cycle_get_32() - hall.done_at);
+            }
+        }
+
+        if (err) {
+            scans_reset();
+            return err;
+        }
+        if (fresh) {
+#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
+            dump_scan_time(scan_us, after_us);
+#endif
+            return 0;
+        }
+
+        /* Woken by a scan that was already taken along with a newer one */
+        k_mutex_unlock(&hall.lock);
+    }
+}
+
+/* TIMER2 (one shot of SETTLE_US, 1 us ticks), a PPI channel and the SAADC interrupt */
+static int scan_hw_setup(void) {
+    nrf_ppi_channel_t ppi;
+
+    /* The prescaler only changes while stopped */
+    nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_STOP);
+    nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_CLEAR);
+    nrf_timer_mode_set(SCAN_TIMER, NRF_TIMER_MODE_TIMER);
+    nrf_timer_bit_width_set(SCAN_TIMER, NRF_TIMER_BIT_WIDTH_16);
+    nrf_timer_prescaler_set(SCAN_TIMER, 4);
+    nrf_timer_cc_set(SCAN_TIMER, NRF_TIMER_CC_CHANNEL0, SETTLE_US);
+    nrf_timer_shorts_enable(SCAN_TIMER, NRF_TIMER_SHORT_COMPARE0_STOP_MASK |
+                                            NRF_TIMER_SHORT_COMPARE0_CLEAR_MASK);
+
+    if (nrfx_ppi_channel_alloc(&ppi) != NRFX_SUCCESS) {
+        LOG_ERR("No PPI channel free");
+        return -EBUSY;
+    }
+    nrfx_ppi_channel_assign(ppi, nrf_timer_event_address_get(SCAN_TIMER, NRF_TIMER_EVENT_COMPARE0),
+                            nrf_saadc_task_address_get(NRF_SAADC, NRF_SAADC_TASK_SAMPLE));
+    nrfx_ppi_channel_enable(ppi);
+
+    hall.scan_col = COLS;
+    IRQ_CONNECT(DT_IRQN(ADC_NODE), DT_IRQ(ADC_NODE, priority), saadc_isr, NULL, 0);
+    irq_enable(DT_IRQN(ADC_NODE));
 
     return 0;
 }
@@ -278,8 +545,7 @@ static int measure_rest(void) {
     uint32_t sum[KEYS] = {0};
 
     for (int i = 0; i < REST_DISCARD + REST_SAMPLES; i++) {
-        k_mutex_lock(&hall.lock, K_FOREVER);
-        int err = hall.suspended ? -EAGAIN : scan();
+        int err = next_scan();
         k_mutex_unlock(&hall.lock);
 
         if (err) {
@@ -291,8 +557,6 @@ static int measure_rest(void) {
                 sum[k] += hall.raw[k];
             }
         }
-
-        k_sleep(K_USEC(ACTIVE_PERIOD_US));
     }
 
     k_mutex_lock(&hall.lock, K_FOREVER);
@@ -544,12 +808,11 @@ static struct {
     uint16_t lo[KEYS];
     uint16_t hi[KEYS];
     int64_t next;
-    /* Scan timing: time in scan(), how late the thread woke up, periods missed */
+    /* Scan timing: scan length, how long a finished scan waited for the thread */
     uint32_t scan_sum_us;
     uint32_t scans;
     uint32_t scan_max_us;
-    uint32_t woke_max_us;
-    int late;
+    uint32_t after_max_us;
 } dump;
 
 static void dump_restart(void) {
@@ -557,14 +820,14 @@ static void dump_restart(void) {
         dump.lo[k] = UINT16_MAX;
         dump.hi[k] = 0;
     }
-    dump.scan_sum_us = dump.scans = dump.scan_max_us = dump.woke_max_us = 0;
-    dump.late = 0;
+    dump.scan_sum_us = dump.scans = dump.scan_max_us = dump.after_max_us = 0;
 }
 
-static void dump_scan_time(uint32_t us) {
-    dump.scan_sum_us += us;
+static void dump_scan_time(uint32_t scan_us, uint32_t after_us) {
+    dump.scan_sum_us += scan_us;
     dump.scans++;
-    dump.scan_max_us = MAX(dump.scan_max_us, us);
+    dump.scan_max_us = MAX(dump.scan_max_us, scan_us);
+    dump.after_max_us = MAX(dump.after_max_us, after_us);
 }
 
 /*
@@ -596,9 +859,9 @@ static void dump_readings(int64_t now) {
     log_keys("p-p", noise);
     log_keys("depth", percent);
     log_calibration();
-    LOG_INF("scan  average %u us, longest %u us, woke up to %u us late, %d late",
-            dump.scans ? dump.scan_sum_us / dump.scans : 0, dump.scan_max_us, dump.woke_max_us,
-            dump.late);
+    LOG_INF("scan  average %u us, longest %u us, processed up to %u us after, %d missed",
+            dump.scans ? dump.scan_sum_us / dump.scans : 0, dump.scan_max_us, dump.after_max_us,
+            (int)atomic_set(&hall.missed, 0));
 
     dump_restart();
 }
@@ -678,14 +941,19 @@ static void log_depths(int64_t now) {
 
 #endif /* CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS > 0 */
 
-static int64_t uptime_us(void) { return k_ticks_to_us_floor64(k_uptime_ticks()); }
-
 static void scan_thread(void *p1, void *p2, void *p3) {
-    int err = adc_calibrate();
+    /* The only calibration: slow offset drift looks like rest drift, which the keys follow */
+    int err = saadc_init();
     if (err) {
-        LOG_ERR("ADC calibration failed (%d)", err);
+        LOG_ERR("SAADC setup failed (%d)", err);
     }
-    hall.next_adc_calibration = k_uptime_get() + ADC_CALIBRATE_PERIOD_MS;
+
+    k_mutex_lock(&hall.lock, K_FOREVER);
+    hall.period_us = ACTIVE_PERIOD_US;
+    if (!hall.suspended) {
+        scans_start();
+    }
+    k_mutex_unlock(&hall.lock);
 
     while ((err = measure_rest()) != 0) {
         LOG_ERR("Measuring rest failed (%d), trying again", err);
@@ -696,18 +964,11 @@ static void scan_thread(void *p1, void *p2, void *p3) {
     dump_restart();
 #endif
 
-    int64_t next = uptime_us();
-
     for (;;) {
-#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
-        dump.woke_max_us = MAX(dump.woke_max_us, (uint32_t)(uptime_us() - next));
-#endif
-        k_mutex_lock(&hall.lock, K_FOREVER);
-
-        if (hall.suspended) {
+        err = next_scan();
+        if (err == -EAGAIN) {
             k_mutex_unlock(&hall.lock);
             k_sem_take(&hall.resume, K_FOREVER);
-            next = uptime_us();
             continue;
         }
 
@@ -722,27 +983,13 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         }
 #endif
 
-        if (now >= hall.next_adc_calibration) {
-            adc_calibrate();
-            hall.next_adc_calibration = now + ADC_CALIBRATE_PERIOD_MS;
-        }
-
         if (atomic_cas(&actuation_changed, 1, 0)) {
             apply_actuation();
         }
 
-        bool any_down = false;
-#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
-        uint32_t started = k_cycle_get_32();
-#endif
-
-        err = scan();
         if (!err) {
-#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
-            dump_scan_time(k_cyc_to_us_floor32(k_cycle_get_32() - started));
-#endif
             update_depths();
-            any_down = hall_keys_process(&hall.keys, hall.raw, now);
+            bool any_down = hall_keys_process(&hall.keys, hall.raw, now);
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
             dump_readings(now);
 #endif
@@ -752,8 +999,14 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 #if CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0
             log_sweep(now);
 #endif
+            bool idle = !any_down && now - hall.keys.last_change >= IDLE_TIMEOUT_MS;
+            uint32_t period = idle ? IDLE_PERIOD_US : ACTIVE_PERIOD_US;
+            if (period != hall.period_us) {
+                hall.period_us = period;
+                scans_start();
+            }
         } else if (now >= hall.next_error_log) {
-            LOG_ERR("Scan failed (%d)", err);
+            LOG_ERR("Scan failed (%d), SAADC reset", err);
             hall.next_error_log = now + ERROR_LOG_PERIOD_MS;
         }
 
@@ -761,69 +1014,12 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 
         if (atomic_cas(&hall.recalibrate, 1, 0)) {
             recalibrate();
-            next = uptime_us();
-            continue;
         }
-
-        bool idle = !any_down && now - hall.keys.last_change >= IDLE_TIMEOUT_MS;
-
-        next += idle ? IDLE_PERIOD_US : ACTIVE_PERIOD_US;
-
-        /* Held up for longer than a period: carry on from now, don't catch up */
-        int64_t now_us = uptime_us();
-        if (next < now_us) {
-            next = now_us;
-#if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
-            dump.late++;
-#endif
-        }
-        k_sleep(K_TIMEOUT_ABS_US(next));
     }
 }
 
 K_KERNEL_STACK_DEFINE(scan_stack, CONFIG_KSCAN_HALL_MATRIX_THREAD_STACK_SIZE);
 static struct k_thread scan_thread_data;
-
-static int adc_setup(void) {
-    uint32_t channels = 0;
-
-    for (int r = 0; r < ROWS; r++) {
-        const struct adc_dt_spec *row = &rows[r];
-
-        if (!adc_is_ready_dt(row)) {
-            LOG_ERR("ROW%d: ADC not ready", r + 1);
-            return -ENODEV;
-        }
-        if (row->dev != rows[0].dev || row->resolution != rows[0].resolution) {
-            LOG_ERR("ROW%d: every row must be on one ADC, at one resolution", r + 1);
-            return -EINVAL;
-        }
-        if (channels & BIT(row->channel_id)) {
-            LOG_ERR("ROW%d: ADC channel %d is taken by another row", r + 1, row->channel_id);
-            return -EINVAL;
-        }
-
-        int err = adc_channel_setup_dt(row);
-        if (err) {
-            LOG_ERR("ROW%d: ADC channel setup failed (%d)", r + 1, err);
-            return err;
-        }
-        channels |= BIT(row->channel_id);
-    }
-
-    for (int r = 0; r < ROWS; r++) {
-        hall.slot[r] = __builtin_popcount(channels & BIT_MASK(rows[r].channel_id));
-    }
-
-    hall.seq = (struct adc_sequence){
-        .channels = channels,
-        .buffer = hall.samples,
-        .buffer_size = sizeof(hall.samples),
-        .resolution = rows[0].resolution,
-    };
-
-    return 0;
-}
 
 static int hall_configure(const struct device *dev, kscan_callback_t callback) {
     if (!callback) {
@@ -855,16 +1051,16 @@ static const struct kscan_driver_api hall_api = {
 static int hall_pm_action(const struct device *dev, enum pm_device_action action) {
     switch (action) {
     case PM_DEVICE_ACTION_SUSPEND:
-        /* Waits out a scan in progress */
         k_mutex_lock(&hall.lock, K_FOREVER);
         hall.suspended = true;
-        cols_off();
+        scans_reset();
         k_mutex_unlock(&hall.lock);
         return 0;
 
     case PM_DEVICE_ACTION_RESUME:
         k_mutex_lock(&hall.lock, K_FOREVER);
         hall.suspended = false;
+        scans_start();
         k_mutex_unlock(&hall.lock);
         k_sem_give(&hall.resume);
         return 0;
@@ -893,10 +1089,13 @@ static int hall_init(const struct device *dev) {
         }
     }
 
-    int err = adc_setup();
+    k_sem_init(&hall.scan_done, 0, 1);
+    k_timer_init(&hall.tick, scan_tick, NULL);
+    int err = scan_hw_setup();
     if (err) {
         return err;
     }
+    LOG_INF("SAADC: %d conversion(s) averaged per reading", OVERSAMPLE);
 
     for (int k = 0; k < KEYS; k++) {
         atomic_set(&want_actuation[k], -1);

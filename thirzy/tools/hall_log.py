@@ -92,6 +92,7 @@ def scan_summary(lines):
 
     average, longest = numbers(r"average (\d+) us"), numbers(r"longest (\d+) us")
     woke, late = numbers(r"woke up to (\d+) us late"), numbers(r"(\d+) late$")
+    after, missed = numbers(r"processed up to (\d+) us after"), numbers(r"(\d+) missed$")
     parts = []
     if average:
         parts.append(f"average {min(average)}-{max(average)} us")
@@ -101,6 +102,10 @@ def scan_summary(lines):
         parts.append(f"woke up to {max(woke)} us late")
     if late:
         parts.append(f"{sum(late)} late in {len(late)} reports (up to {max(late)} in one)")
+    if after:
+        parts.append(f"processed up to {max(after)} us after")
+    if missed:
+        parts.append(f"{sum(missed)} missed in {len(missed)} reports (up to {max(missed)} in one)")
     return ", ".join(parts)
 
 

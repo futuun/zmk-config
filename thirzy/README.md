@@ -31,10 +31,10 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | Path | What |
 |---|---|
 | `boards/shields/thirzy/` | Shield: transform, physical layout, ADC channels, pins per half |
-| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, SAADC, scan thread, settings, debug logs |
+| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with TIMER2 and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
 | `drivers/led_matrix.c` | IS31FL3733: kept in software shutdown, follows the LED switch |
-| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, LEDs off, System OFF |
+| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, LEDs off, System OFF. Off for now (no battery reading) |
 | `src/indicator.c` | Status light on the XIAO's RGB LED, until the LED matrix can take over |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
@@ -50,8 +50,9 @@ that, both set in `config/thirzy.keymap` (`&kscan0`). Mouse keys have their
 own (see Mouse). No rapid trigger yet.
 
 No key presses closer to rest than 9 times its noise, or releases closer
-than 6 times. On rev 1 that's about 10% and 7% of the travel, so 0% means
-as shallow as noise allows.
+than 6 times. On rev 1, with the SAADC averaging 2 conversions per reading
+(`oversample`), that's about 8% and 6% of the travel, so 0% means as
+shallow as noise allows.
 
 The percentage comes from a model of the switch magnet (field ~
 1/distance³) fitted to each key's own rest and bottom-out readings, so keys
@@ -140,7 +141,6 @@ Brief §10 items still open:
 | COL5 with and without the cell | `raw` of K13–K15 |
 | LED orientation | Remove `CONFIG_THIRZY_LED_MATRIX=n` from `config/thirzy.conf` and add `CONFIG_THIRZY_LED_MATRIX_TEST_PIXEL=y`: pixel (CS9, SW1) lights while the LED switch is on and must be the top-left |
 | LED_EN follows SW3 | `LED switch on/off` in the log |
-| Battery on battery vs USB without cell | ZMK's battery log lines (every 60 s, so the 25 ms 3.8/4.2 V alternation won't show) |
 
 Done on rev 1: settle time 50 µs (`settle-us`; the sweep that measured it is
 in git history), noise σ 2.3–2.8 counts per key, the VDD/4 reference (the
@@ -176,21 +176,28 @@ Works most of the time:
 
 Costly:
 
-- A scan takes ~0.6 ms, about 60% CPU at 1 kHz while keys are in use: half
-  is waiting the 50 µs settle per column, half Zephyr's ADC driver. While
-  typing, 1–2% of scans start up to ~1 ms late. A TIMER + PPI scan, with
-  the hardware stepping the columns and the ADC, would fix both.
-- nRF52840 erratum 276: Zephyr stops the ADC after every three-channel
-  read, which likely leaves ~0.4 mA flowing in each half all the time. Not
-  measured yet; the same scan rework would fix it.
+- A scan takes ~0.6 ms (settles and conversions), but the hardware does
+  it: the system timer's interrupt starts each scan, TIMER2 times each
+  settle and starts the SAADC through a PPI channel, and the SAADC's
+  interrupt steps the columns. The CPU is free meanwhile, and a busy thread
+  only delays processing, not the scans. Before, busy-waiting through
+  Zephyr's ADC driver, a scan cost ~0.6 ms of CPU per millisecond, and 1–2%
+  of scans started up to ~1 ms late while typing.
+- nRF52840 errata 241 and 276: stopping or disabling the SAADC with
+  several channels on leaves ~0.4 mA flowing. Zephyr's driver did that
+  after every read. The scan never stops it, and the one STOP, which drops
+  what calibration leaves behind, comes before any channel is on. Not
+  measured either way.
+- No battery reading for now, so no battery level and no low-battery
+  cutoff: the cell's protection IC cuts it at 3.0 V.
 - No sleep (below).
 
 ## Choices worth knowing
 
 - **No sleep.** Analog keys can't wake the board from System OFF. When idle
   it scans at 100 Hz after 10 s (0.3 mA of sensor current instead of 3.2).
-  Only the low-battery cutoff uses System OFF; reset, the power switch or
-  USB power wakes it.
+  Only the low-battery cutoff uses System OFF (off for now); reset, the
+  power switch or USB power wakes it.
 - **Charging at 100 mA** (P0.13 low; the XIAO's default is 50 mA). The
   charger stops after ~10 h, so a plug-in tops up ~1.1 Ah instead of ~0.5 Ah.
   To go back to 50 mA, remove the `charge-current` hog in `thirzy.dtsi`.
@@ -218,8 +225,9 @@ module's mux GPIO driver, and reads at once, with no settle time. cr3e's
 `he,kscan-direct-pulsed` can switch an EN line per column, but it waits for
 the sensors with `k_usleep` (whole 30.5 µs kernel ticks) on the system work
 queue, and sends every key's height through the input subsystem on every
-scan. This module busy-waits the exact settle time on its own thread, reads
-a column's rows in one SAADC scan, and keeps a steady scan rate.
+scan. This module times the settle in hardware (TIMER2, then PPI to the
+SAADC), reads a column's rows in one SAADC scan, and starts every scan from
+the system timer's interrupt, with the CPU free.
 
 **Calibration.**
 
@@ -228,7 +236,7 @@ a column's rows in one SAADC scan, and keeps a steady scan rate.
 | Before calibrating | types; presses early until a key has bottomed out once | nothing presses, unless values are in devicetree | heights are off until min/max are in devicetree |
 | How | by itself while typing; `&hall_cal` | shell: press every key once, then save | debug build prints readings; copy min/max into devicetree |
 | Key held at boot | keeps a wrong rest until a restart or `&hall_cal` | pressed | pressed |
-| Drift | rest follows; SAADC recalibrated every 5 min | none; SAADC calibrated once | none; SAADC calibrated at enable |
+| Drift | rest follows (SAADC offset drift too); SAADC calibrated once | none; SAADC calibrated once | none; SAADC calibrated at enable |
 | Magnet polarity | per key, automatic | one flag for the matrix, found while calibrating | per group, set by hand |
 | Dead sensor | never presses, logged | not detected | not detected |
 | Switch swapped while on | silent until held down 3 s | fine if it matches the calibration | fine if it matches the calibration |
@@ -267,5 +275,4 @@ Not verified with a build or test yet.
 
 - Anything drawn on the LED matrix (the chip stays off).
 - Rapid trigger; per-key actuation beyond the mouse keys.
-- The TIMER + PPI scan.
 - The nRF54LM20A XIAO (ZMK doesn't support it yet).
