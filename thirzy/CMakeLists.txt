@@ -9,6 +9,7 @@ if(CONFIG_KSCAN_HALL_MATRIX OR CONFIG_THIRZY_BATTERY_CUTOFF OR CONFIG_THIRZY_IND
 
     zephyr_library_sources_ifdef(CONFIG_KSCAN_HALL_MATRIX
                                  drivers/kscan_hall_matrix.c drivers/hall_keys.c)
+    zephyr_library_sources_ifdef(CONFIG_THIRZY_SCAN_BATTERY drivers/scan_battery.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_INDICATOR src/indicator.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_HALL_RECALIBRATE
                                  src/behavior_hall_recalibrate.c)

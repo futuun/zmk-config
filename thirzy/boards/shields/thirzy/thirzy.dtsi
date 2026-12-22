@@ -21,6 +21,15 @@
     chosen {
         zmk,kscan = &kscan0;
         zmk,physical-layout = &physical_layout0;
+        zmk,battery = &battery;
+    };
+
+    /* xiao_ble's divider on RAW (P0.31), enabled by P0.14 below */
+    battery: battery {
+        compatible = "thirzy,scan-battery";
+        input = <NRF_SAADC_AIN7>;
+        output-ohms = <510000>;
+        full-ohms = <(1000000 + 510000)>;
     };
 
     /*
@@ -156,8 +165,8 @@
 
 /*
  * The key scan drives the SAADC itself, so Zephyr's ADC driver stays out,
- * and so does ZMK's battery reading (vbatt): no battery level or low-battery
- * cutoff for now.
+ * and so does ZMK's battery driver (vbatt): the scan reads the battery for
+ * the battery node above.
  */
 &adc {
     status = "disabled";
@@ -169,9 +178,9 @@
 
 /*
  * xiao_ble defaults that collide with this board: D8-D10 (P1.13-P1.15)
- * are wired to columns and the LED driver's I2C, never SPI. D6/D7 (P1.11/P1.12) are
- * columns too, so the UART there stays off; ZMK's board file already
- * disables it.
+ * are wired to columns and the LED driver's I2C, never SPI. D6/D7
+ * (P1.11/P1.12) are columns too, so the UART there stays off; ZMK's board
+ * file already disables it.
  */
 &xiao_spi {
     status = "disabled";

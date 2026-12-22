@@ -110,6 +110,10 @@ BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
 #define CALIBRATE_TIMEOUT_US 5000
 /* START and STOP take a few microseconds */
 #define TASK_TIMEOUT_US 100
+/* An input read: the rows and the input, 2 x (40 + 2) us for the input at most */
+#define INPUT_READ_TIMEOUT_US 1000
+/* How long a caller waits for the scan thread to read an input */
+#define INPUT_WAIT_MS 200
 
 /* Times the settle; the Bluetooth controller uses TIMER0 and TIMER1 */
 #define SCAN_TIMER NRF_TIMER2
@@ -458,6 +462,83 @@ static void scans_reset(void) {
 #if CONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS > 0
 static void dump_scan_time(uint32_t scan_us, uint32_t after_us);
 #endif
+
+/* An input read asked for by another thread, done by the scan thread */
+static K_MUTEX_DEFINE(input_lock);
+static K_SEM_DEFINE(input_done, 0, 1);
+static atomic_t input_wanted;
+static uint8_t input_pin;
+static int input_result;
+static int16_t input_samples[ROWS + 1];
+
+/*
+ * One reading of an input outside the matrix, in mV at the pin. The scans
+ * pause for it, every column off, and the input is a fourth channel next to
+ * the rows: one channel alone with BURST on loses its events (erratum 212).
+ * Internal 0.6 V reference, gain 1/3: 0-1.8 V. 40 us acquisition covers a
+ * source of up to 800 kOhm, such as the XIAO's battery divider (338 kOhm).
+ * Called with the lock held.
+ */
+static int read_input_mv(uint8_t input) {
+    k_timer_stop(&hall.tick);
+    for (int i = 0; i < 10 && hall.scan_col < COLS; i++) {
+        k_sleep(K_USEC(200));
+    }
+    if (hall.scan_col < COLS) {
+        scans_reset();
+        return -EBUSY;
+    }
+
+    const nrf_saadc_channel_config_t channel = {
+        .resistor_p = NRF_SAADC_RESISTOR_DISABLED,
+        .resistor_n = NRF_SAADC_RESISTOR_DISABLED,
+        .gain = NRF_SAADC_GAIN1_3,
+        .reference = NRF_SAADC_REFERENCE_INTERNAL,
+        .acq_time = NRF_SAADC_ACQTIME_40US,
+        .mode = NRF_SAADC_MODE_SINGLE_ENDED,
+        .burst = OVERSAMPLE > 1 ? NRF_SAADC_BURST_ENABLED : NRF_SAADC_BURST_DISABLED,
+    };
+
+    nrf_saadc_channel_init(NRF_SAADC, ROWS, &channel);
+    nrf_saadc_channel_input_set(NRF_SAADC, ROWS, input, NRF_SAADC_INPUT_DISABLED);
+    nrf_saadc_int_disable(NRF_SAADC, NRF_SAADC_INT_END);
+    nrf_saadc_buffer_init(NRF_SAADC, input_samples, ARRAY_SIZE(input_samples));
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_STARTED);
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_END);
+    nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_START);
+
+    bool read = saadc_wait(NRF_SAADC_EVENT_STARTED, TASK_TIMEOUT_US);
+    if (read) {
+        nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_SAMPLE);
+        read = saadc_wait(NRF_SAADC_EVENT_END, INPUT_READ_TIMEOUT_US);
+    }
+
+    nrf_saadc_channel_input_set(NRF_SAADC, ROWS, NRF_SAADC_INPUT_DISABLED,
+                                NRF_SAADC_INPUT_DISABLED);
+    nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_END);
+    nrf_saadc_int_enable(NRF_SAADC, NRF_SAADC_INT_END);
+
+    if (!read) {
+        scans_reset();
+        return -ETIMEDOUT;
+    }
+    scans_start();
+    return MAX(input_samples[ROWS], 0) * 1800 / 4096;
+}
+
+int thirzy_hall_matrix_read_input_mv(uint8_t input) {
+    k_mutex_lock(&input_lock, K_FOREVER);
+    k_sem_reset(&input_done);
+    input_pin = input;
+    atomic_set(&input_wanted, 1);
+
+    int mv = k_sem_take(&input_done, K_MSEC(INPUT_WAIT_MS)) ? -EAGAIN : input_result;
+    if (mv == -EAGAIN) {
+        atomic_set(&input_wanted, 0);
+    }
+    k_mutex_unlock(&input_lock);
+    return mv;
+}
 
 /*
  * Waits for the next scan and takes its readings into raw[]. Returns with
@@ -1008,6 +1089,11 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         } else if (now >= hall.next_error_log) {
             LOG_ERR("Scan failed (%d), SAADC reset", err);
             hall.next_error_log = now + ERROR_LOG_PERIOD_MS;
+        }
+
+        if (atomic_cas(&input_wanted, 1, 0)) {
+            input_result = read_input_mv(input_pin);
+            k_sem_give(&input_done);
         }
 
         k_mutex_unlock(&hall.lock);

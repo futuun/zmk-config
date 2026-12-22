@@ -33,7 +33,8 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `boards/shields/thirzy/` | Shield: transform, physical layout, ADC channels, pins per half |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with TIMER2 and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
-| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, System OFF. Off for now (no battery reading) |
+| `drivers/scan_battery.c` | The `zmk,battery` sensor: the key scan reads the battery divider for it |
+| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, System OFF |
 | `src/indicator.c` | Status light on the XIAO's RGB LED |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
@@ -186,15 +187,17 @@ Costly:
   after every read. The scan never stops it, and the one STOP, which drops
   what calibration leaves behind, comes before any channel is on. Not
   measured either way.
-- No battery reading for now, so no battery level and no low-battery
-  cutoff: the cell's protection IC cuts it at 3.0 V.
+- The battery is read between scans, as a fourth channel next to the
+  rows (alone, with BURST on, it would hit erratum 212). The scans pause
+  for about a millisecond each time: once a minute for ZMK's battery level
+  and once a minute for the cutoff.
 - No sleep (below).
 
 ## Choices worth knowing
 
 - **No sleep.** Analog keys can't wake the board from System OFF. When idle
   it scans at 100 Hz after 10 s (0.3 mA of sensor current instead of 3.2).
-  Only the low-battery cutoff uses System OFF (off for now); reset, the
+  Only the low-battery cutoff uses System OFF; reset, the
   power switch or USB power wakes it.
 - **Charging at 100 mA** (P0.13 low; the XIAO's default is 50 mA). The
   charger stops after ~10 h, so a plug-in tops up ~1.1 Ah instead of ~0.5 Ah.

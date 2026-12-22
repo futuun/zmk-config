@@ -101,6 +101,17 @@ config THIRZY_INDICATOR
     depends on DT_HAS_THIRZY_INDICATOR_ENABLED
     select GPIO
 
+config THIRZY_SCAN_BATTERY
+    bool "Battery voltage, read by the key scan"
+    default y
+    depends on DT_HAS_THIRZY_SCAN_BATTERY_ENABLED
+    depends on KSCAN_HALL_MATRIX
+    select SENSOR
+    select ZMK_BATTERY
+    help
+      A zmk,battery sensor for ZMK's battery level and the low-battery
+      cutoff: the key scan reads the divider between scans.
+
 config THIRZY_BATTERY_CUTOFF
     bool "Power off below a battery voltage"
     default y if SHIELD_THIRZY

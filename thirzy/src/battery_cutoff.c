@@ -2,7 +2,7 @@
  * Low-battery cutoff: once the cell reads below CONFIG_THIRZY_BATTERY_CUTOFF_MV
  * on battery power, a few times in a row, this half turns itself off:
  *   1. every key column off
- *   2. the LED driver to software shutdown, the status light off
+ *   2. the status light off
  *   3. nRF System OFF
  * The cell's protection IC (3.0 V) is only the backstop.
  *
@@ -11,7 +11,7 @@
  * the charger feeds the cell, so the cutoff waits.
  *
  * What hangs off the cell directly stays powered: the touch ID board on J8,
- * and the LED driver (~3 uA in shutdown).
+ * and the unused LED driver (~3 uA, shut down).
  *
  * ZMK samples the battery only while active, so this keeps its own timer,
  * on ZMK's low-priority work queue like ZMK's own battery sampling: the two

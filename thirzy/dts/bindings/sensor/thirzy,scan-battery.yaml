@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Battery voltage through a divider, read by the Hall key scan, which owns
+  the SAADC. Make it zmk,battery for ZMK's battery level and the
+  low-battery cutoff.
+
+compatible: "thirzy,scan-battery"
+
+properties:
+  input:
+    type: int
+    required: true
+    description: SAADC input of the divider's output (NRF_SAADC_AINx).
+
+  output-ohms:
+    type: int
+    required: true
+    description: Resistance of the divider's lower leg, to ground.
+
+  full-ohms:
+    type: int
+    required: true
+    description: |
+      Resistance of the whole divider. Correct a half's reading here,
+      against a meter on the battery.

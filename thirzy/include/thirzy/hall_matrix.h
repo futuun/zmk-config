@@ -22,6 +22,12 @@ void thirzy_hall_matrix_recalibrate(void);
  */
 int thirzy_hall_matrix_position_depth(uint32_t position);
 
+/*
+ * One reading of an analog input outside the matrix (NRF_SAADC_AINx), in mV
+ * at the pin, 0-1800. Waits for the scan thread, which owns the SAADC.
+ */
+int thirzy_hall_matrix_read_input_mv(uint8_t input);
+
 /**
  * Actuation for the key at a keymap position on this half, in percent of
  * its travel, or -1 for the default (actuation-percent). Takes effect once
