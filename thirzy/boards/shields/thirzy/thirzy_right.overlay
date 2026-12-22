@@ -21,17 +21,6 @@
         ;
 };
 
-/* I2C on xiao_i2c's own pins: SDA = D4 (P0.04), SCL = D5 (P0.05) */
-
-/* LED switch: pad 17, P1.01. Edges through GPIO sense, no GPIOTE channel */
-&led_matrix {
-    led-en-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
-};
-
-&gpio1 {
-    sense-edge-mask = <(1 << 1)>;
-};
-
 /* Mouse movement to the host. Only this half has mouse keys */
 / {
     analog_mouse_listener {

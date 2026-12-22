@@ -16,35 +16,3 @@
         , <&gpio0 29 GPIO_ACTIVE_HIGH> // COL6: pad 4, D3 (thumbs)
         ;
 };
-
-/* I2C on SDA = D9 (P1.14), SCL = D8 (P1.13): D4/D5 are columns here */
-&pinctrl {
-    i2c1_left_default: i2c1_left_default {
-        group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 1, 14)>,
-                    <NRF_PSEL(TWIM_SCL, 1, 13)>;
-        };
-    };
-
-    i2c1_left_sleep: i2c1_left_sleep {
-        group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 1, 14)>,
-                    <NRF_PSEL(TWIM_SCL, 1, 13)>;
-            low-power-enable;
-        };
-    };
-};
-
-&xiao_i2c {
-    pinctrl-0 = <&i2c1_left_default>;
-    pinctrl-1 = <&i2c1_left_sleep>;
-};
-
-/* LED switch: pad 21, P1.03. Edges through GPIO sense, no GPIOTE channel */
-&led_matrix {
-    led-en-gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
-};
-
-&gpio1 {
-    sense-edge-mask = <(1 << 3)>;
-};

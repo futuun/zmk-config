@@ -4,9 +4,9 @@
  *
  * Per half: 18 keys with a TMAG5253BA3 linear Hall sensor under each, read
  * as 6 columns (sensor EN lines) x 3 rows (ADC inputs); a XIAO nRF52840
- * Plus (board xiao_ble//zmk, its extra pads as raw gpio0/gpio1 pins); an
- * IS31FL3733 LED driver for the 11 x 11 LED board. Wiring and the reasons
- * behind it: notes/zmk-firmware-brief.md in the keyboard repo.
+ * Plus (board xiao_ble//zmk, its extra pads as raw gpio0/gpio1 pins). The
+ * board's IS31FL3733 LED driver isn't used. Wiring and the reasons behind
+ * it: notes/zmk-firmware-brief.md in the keyboard repo.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -169,7 +169,7 @@
 
 /*
  * xiao_ble defaults that collide with this board: D8-D10 (P1.13-P1.15)
- * carry columns and I2C on both halves, never SPI. D6/D7 (P1.11/P1.12) are
+ * are wired to columns and the LED driver's I2C, never SPI. D6/D7 (P1.11/P1.12) are
  * columns too, so the UART there stays off; ZMK's board file already
  * disables it.
  */
@@ -178,18 +178,11 @@
 };
 
 /*
- * LED driver at 0x50 (ADDR1/2 to GND), 4.7k pull-ups on the board. The
- * right half uses xiao_i2c's default pins (D4/D5); the left half moves it.
- * LED_EN (led-en-gpios) comes from each half's overlay.
+ * xiao_ble enables I2C on D4/D5, which carry columns on the left half, and
+ * the LED driver it would reach isn't used: it stays off.
  */
 &xiao_i2c {
-    status = "okay";
-    clock-frequency = <I2C_BITRATE_FAST>;
-
-    led_matrix: led-matrix@50 {
-        compatible = "thirzy,led-matrix";
-        reg = <0x50>;
-    };
+    status = "disabled";
 };
 
 &gpio0 {

@@ -1,7 +1,7 @@
 # Thirzy firmware
 
 ZMK module for the Thirzy, the 36-key Hall-effect split (rev 1): the shield,
-the key scan, the analog mouse, the LED driver and the low-battery cutoff.
+the key scan, the analog mouse and the low-battery cutoff.
 Keymap and preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
 `thirzy_right.conf`). How the boards are wired, and why:
 `notes/zmk-firmware-brief.md` in the keyboard repo.
@@ -33,9 +33,8 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `boards/shields/thirzy/` | Shield: transform, physical layout, ADC channels, pins per half |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with TIMER2 and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
-| `drivers/led_matrix.c` | IS31FL3733: kept in software shutdown, follows the LED switch |
-| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, LEDs off, System OFF. Off for now (no battery reading) |
-| `src/indicator.c` | Status light on the XIAO's RGB LED, until the LED matrix can take over |
+| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, System OFF. Off for now (no battery reading) |
+| `src/indicator.c` | Status light on the XIAO's RGB LED |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
 | `src/behavior_analog_speed.c` | `&aspd`: hold for a slower or faster mouse |
@@ -140,8 +139,6 @@ Brief §10 items still open:
 |---|---|
 | Neighbour crosstalk | Bottom out one key and watch its neighbours' `raw` |
 | COL5 with and without the cell | `raw` of K13–K15 |
-| LED orientation | Remove `CONFIG_THIRZY_LED_MATRIX=n` from `config/thirzy.conf` and add `CONFIG_THIRZY_LED_MATRIX_TEST_PIXEL=y`: pixel (CS9, SW1) lights while the LED switch is on and must be the top-left |
-| LED_EN follows SW3 | `LED switch on/off` in the log |
 
 Done on rev 1: settle time 50 µs (`settle-us`; the sweep that measured it is
 in git history), noise σ 2.3–2.8 counts per key, the VDD/4 reference (the
@@ -274,6 +271,5 @@ Not verified with a build or test yet.
 
 ## Not done yet
 
-- Anything drawn on the LED matrix (the chip stays off).
 - Rapid trigger; per-key actuation beyond the mouse keys.
 - The nRF54LM20A XIAO (ZMK doesn't support it yet).

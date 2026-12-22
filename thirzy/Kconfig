@@ -101,32 +101,6 @@ config THIRZY_INDICATOR
     depends on DT_HAS_THIRZY_INDICATOR_ENABLED
     select GPIO
 
-config THIRZY_LED_MATRIX
-    bool "Thirzy LED matrix (IS31FL3733)"
-    default y
-    depends on DT_HAS_THIRZY_LED_MATRIX_ENABLED
-    select I2C
-    select GPIO
-    help
-      Nothing is drawn yet: keeps the LED driver in software shutdown and
-      logs the LED switch.
-
-if THIRZY_LED_MATRIX
-
-config THIRZY_LED_MATRIX_INIT_PRIORITY
-    int "LED matrix init priority"
-    default 80
-    help
-      After the I2C controller and GPIO.
-
-config THIRZY_LED_MATRIX_TEST_PIXEL
-    bool "Light the top-left pixel (CS9, SW1) for the orientation check"
-    help
-      Bring-up aid: lights one LED at low current while the LED switch is
-      on. It must be the top-left pixel seen from above.
-
-endif # THIRZY_LED_MATRIX
-
 config THIRZY_BATTERY_CUTOFF
     bool "Power off below a battery voltage"
     default y if SHIELD_THIRZY

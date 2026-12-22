@@ -33,7 +33,6 @@
 #include <zmk/workqueue.h>
 
 #include <thirzy/indicator.h>
-#include <thirzy/led_matrix.h>
 
 LOG_MODULE_REGISTER(thirzy_power, CONFIG_THIRZY_LOG_LEVEL);
 
@@ -78,9 +77,6 @@ static void power_off(int mv) {
 
 #if DT_HAS_CHOSEN(zmk_kscan)
     pm_device_action_run(DEVICE_DT_GET(DT_CHOSEN(zmk_kscan)), PM_DEVICE_ACTION_SUSPEND);
-#endif
-#if IS_ENABLED(CONFIG_THIRZY_LED_MATRIX)
-    thirzy_led_matrix_off();
 #endif
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
     thirzy_indicator_off();
