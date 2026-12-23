@@ -10,12 +10,15 @@
 #   ./build.sh sweep    like debug, but twice a second every key's average
 #                       reading and depth, and rest frozen: for measuring a
 #                       switch against calipers, as *_sweep.uf2
+#   ./build.sh strokes  logs every scan of the keys being pressed, for tuning
+#                       rapid trigger, as *_strokes.uf2. The log holds
+#                       everything you type
 #   ./build.sh wipe     both halves that erase their settings (pairings,
 #                       calibration) at every boot, as *_wipe.uf2. Flash,
 #                       let them boot once, then flash the normal firmware.
 #                       Unlike settings_reset they keep the keymap, so the
 #                       bootloader keys still work with the case closed.
-#   ./build.sh nrf54 [debug|sweep|wipe]
+#   ./build.sh nrf54 [debug|sweep|strokes|wipe]
 #                       the same for the keyboard with XIAO nRF54LM20As.
 #                       Flash with ./flash.sh nrf54; its logs come over the
 #                       USB ports too, at 115200 baud
@@ -73,6 +76,18 @@ case "${1-}" in
             -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
+    strokes)
+        TARGETS=(thirzy_left thirzy_right)
+        SUFFIX=_strokes
+        SNIPPETS=(-S zmk-usb-logging)
+        EXTRA_CONFIG=(
+            -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
+            -DCONFIG_KSCAN_HALL_MATRIX_STROKE_LOG=y
+            -DCONFIG_LOG_BUFFER_SIZE=16384
+            -DCONFIG_LOG_PROCESS_THREAD_STACK_SIZE=1024
+            -DCONFIG_ZMK_LOGGING_MINIMAL=y
+        )
+        ;;
     wipe)
         TARGETS=(thirzy_left thirzy_right)
         SUFFIX=_wipe
@@ -80,7 +95,7 @@ case "${1-}" in
         EXTRA_CONFIG=(-DCONFIG_ZMK_SETTINGS_RESET_ON_START=y)
         ;;
     *)
-        echo "usage: $0 [nrf54] [debug|sweep|wipe]" >&2
+        echo "usage: $0 [nrf54] [debug|sweep|strokes|wipe]" >&2
         exit 1
         ;;
 esac

@@ -15,7 +15,7 @@ half is a peripheral.
 
 ```sh
 ./build.sh                      # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
-./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, wipe)
+./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, strokes, wipe)
 ./flash.sh left                 # or right, reset; or e.g. left debug
 ./build.sh nrf54                # the keyboard with nRF54 XIAOs, see PLAN-nRF54.md; or e.g. nrf54 debug
 ./flash.sh nrf54 left           # or right; or e.g. nrf54 left debug
@@ -34,11 +34,13 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 
 | Path | What |
 |---|---|
+| `docs/key-feel.md` | Actuation and rapid trigger: settings for every key and per layer |
 | `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
 | `drivers/scan_voltage.c` | The nRF52's battery voltage for `battery/`, read by the key scan |
 | `src/indicator.c` | Status light on the XIAO's RGB LED |
+| `src/key_lists.c` | Settings per key and layer, from the lists in the keymap |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
 | `src/behavior_analog_speed.c` | `&aspd`: hold for a slower or faster mouse |
@@ -48,15 +50,13 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 
 ## Key feel
 
-A key presses once it's `actuation-percent` of the way down (default 57,
-about 2.0 mm of 3.5) and releases `release-hysteresis-percent` (6) above
-that, both set in `config/thirzy.keymap` (`&kscan0`). Mouse keys have their
-own (see Mouse). No rapid trigger yet.
+Set in `config/thirzy.keymap`; `docs/key-feel.md` explains how.
 
 No key presses closer to rest than 9 times its noise, or releases closer
-than 6 times. On rev 1, with the SAADC averaging 2 conversions per reading
-(`oversample`), that's about 8% and 6% of the travel, so 0% means as
-shallow as noise allows.
+than 6 times. That's about 8% and 6% of the travel, or 14% and 10% for an
+nRF54 half on USB power, whose readings are noisier.
+Rapid trigger's smallest step also doubles there: about 11% instead of 5%
+for a key pressed to 40%.
 
 The percentage comes from a model of the switch magnet (field ~
 1/distance³) fitted to each key's own rest and bottom-out readings, so keys
@@ -73,15 +73,9 @@ and their defaults are in `dts/bindings/input/thirzy,analog-mouse.yaml`.
 While an `&aspd N` key is held, the cursor and scrolling go at N percent of
 their speed.
 
-On the active layer, keys bound to `&amv`/`&asc` press at their behavior's
-own `actuation-percent` (default 0: as shallow as noise allows); every other
-key keeps the kscan's. A key that's down when the layer changes keeps its
-old actuation until it's let go, and one already past its new press point
-waits until it has come back up, so a key still coming up from typing
-doesn't fire as a mouse key.
-
-Mouse keys go on the right half: only it sends movement to the host, and
-only it knows the layers.
+The FUNCTION layer sets these keys' actuation to 0, as shallow as noise
+allows, so the movement starts early. They go on the right half: only it
+sends movement to the host.
 
 ## Calibration
 
@@ -122,8 +116,10 @@ and gets logged.
 - every 10 s, grouped by column (K1…K18): each key's latest reading
   (`raw`), its noise over those 10 s (`p-p`, max − min) and depth (`depth`,
   percent), its calibration (`rest`, `bott`, `range`, `sigma` in tenths of a
-  count, `zero`), and the scan timing. -1 means no sensor output or no
-  switch; a negative range means south pole down.
+  count, `zero`), its actuation and rapid trigger (`act`, `rapid`, percent), and
+  the scan timing. -1
+  means no sensor output or no switch; a negative range means south pole
+  down.
 - every 100 ms while keys are pressed, how deep each went (`down K5 63%`).
 - a line whenever a key's bottom-out grows, its switch goes or comes back,
   or it measures its zero field.
@@ -132,6 +128,9 @@ and gets logged.
 average (`avg10`) and depth (`dep10`), both in tenths, with rest frozen: for
 measuring a switch. Use plastic calipers or a spacer: steel jaws bend the
 field.
+
+`./build.sh strokes` logs every scan of the keys being pressed, for tuning
+rapid trigger. Such a log holds everything typed meanwhile.
 
 Save a log with `tio -L --log-file left.log /dev/tty.usbmodem…`, then
 `thirzy/tools/hall_log.py left.log` turns it into a table per key and a list
@@ -286,6 +285,6 @@ Not verified with a build or test yet.
 
 ## Not done yet
 
-- Rapid trigger; per-key actuation beyond the mouse keys.
+- SOCD and key repeat (PLAN-keys.md).
 - The keyboard with nRF54LM20A XIAOs works as a split, but isn't in daily use
   yet (PLAN-nRF54.md).

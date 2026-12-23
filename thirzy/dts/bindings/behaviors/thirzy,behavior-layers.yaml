@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Tells both halves which layers are active, for the settings per key in the
+  keymap's layers (thirzy,keymap). Not for use in a keymap: the central runs
+  it by itself. Its node name must fit ZMK's split behavior name (8
+  characters).
+
+compatible: "thirzy,behavior-layers"
+
+include: one_param.yaml

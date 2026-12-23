@@ -65,6 +65,13 @@ config KSCAN_HALL_MATRIX_DEPTH_LOG_MS
       the last line, in percent of its travel ("down K5 63% K12 88%").
       Needs logging, like KSCAN_HALL_MATRIX_RAW_DUMP_MS.
 
+config KSCAN_HALL_MATRIX_STROKE_LOG
+    bool "Log every scan of the keys being pressed"
+    help
+      For tuning rapid trigger (./build.sh strokes): the readings of each
+      keystroke, one per scan. Needs logging, like
+      KSCAN_HALL_MATRIX_RAW_DUMP_MS.
+
 module = KSCAN_HALL_MATRIX
 module-str = kscan_hall_matrix
 source "subsys/logging/Kconfig.template.log_config"
@@ -75,6 +82,12 @@ config THIRZY_BEHAVIOR_HALL_RECALIBRATE
     bool
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_HALL_RECALIBRATE_ENABLED
+    depends on KSCAN_HALL_MATRIX
+
+config THIRZY_KEY_LISTS
+    bool
+    default y
+    depends on DT_HAS_THIRZY_BEHAVIOR_LAYERS_ENABLED
     depends on KSCAN_HALL_MATRIX
 
 config THIRZY_ANALOG_MOUSE

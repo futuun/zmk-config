@@ -395,6 +395,130 @@ static void test_actuation_mid_stroke(void) {
            "and presses at %.0f um once it has been up", press);
 }
 
+/* Key k from where it is to a share of its travel, in percent */
+static void move_to(int k, double percent, int ms) { move(k, TRAVEL_UM * percent / 100, ms); }
+
+static void setup_rapid(const char *name) {
+    setup(name);
+    keystroke(0);
+    idle_for(6000);
+    hall_key_set_rapid_trigger(&hk, 0, 10);
+    scan();
+    n_events = 0;
+}
+
+static void test_rapid_trigger(void) {
+    setup_rapid("Rapid trigger 10%: taps without coming all the way up");
+    move_to(0, 100, 30);
+    for (int i = 0; i < 5; i++) {
+        move_to(0, 80, 20);
+        move_to(0, 100, 20);
+    }
+    move_to(0, 0, 40);
+    idle_for(50);
+    expect(count_events(0, 0) == 12, "6 taps between 80%% and 100%%: %d events", n_events);
+    double up = 100 * events[1].depth_um / TRAVEL_UM, down = 100 * events[2].depth_um / TRAVEL_UM;
+    expect(fabs(up - 90) <= 2.5, "releases on the way up at %.1f%% (want 90)", up);
+    expect(fabs(down - 90) <= 2.5, "presses on the way down at %.1f%% (want 90)", down);
+
+    n_events = 0;
+    move_to(0, 100, 30);
+    move_to(0, 88, 20);
+    move_to(0, 95, 20);
+    idle_for(20);
+    expect(keys[0].pressed && n_events == 3, "up to 88%%, back to 95%%: pressed again");
+    move_to(0, 0, 40);
+    idle_for(50);
+
+    n_events = 0;
+    move_to(0, 100, 30);
+    move_to(0, 60, 20);
+    move_to(0, 66, 10);
+    idle_for(20);
+    expect(!keys[0].pressed, "up to 60%%, back to 66%%: not pressed yet");
+    move_to(0, 74, 10);
+    expect(keys[0].pressed, "pressed by 74%%");
+    move_to(0, 0, 40);
+    idle_for(50);
+
+    n_events = 0;
+    keystroke(0);
+    expect(n_events == 2 && fabs(events[0].depth_um - ACTUATION_UM) <= 60,
+           "a full stroke still presses at %.0f um, once", events[0].depth_um);
+}
+
+static void test_rapid_bounce(void) {
+    setup_rapid("Rapid trigger 10%: bounce at the bottom doesn't count");
+    move_to(0, 100, 20);
+    for (int i = 0; i < 5; i++) {
+        move_to(0, 94, 6);
+        move_to(0, 100, 6);
+    }
+    expect(n_events == 1, "5 bounces of 6%%: %d events (want the press)", n_events);
+}
+
+static void test_rapid_hold(void) {
+    setup_rapid("Rapid trigger 10%: a held key stays down when the finger eases off");
+    move_to(0, 100, 30);
+    idle_for(250);
+    move_to(0, 65, 300);
+    idle_for(1000);
+    expect(keys[0].pressed && n_events == 1, "held 250 ms, eased off to 65%%: still down");
+    move_to(0, 0, 60);
+    idle_for(50);
+    expect(n_events == 2 && fabs(events[1].depth_um - RELEASE_UM) <= 60,
+           "releases at %.0f um, its normal point", events[1].depth_um);
+}
+
+static void test_rapid_noise(void) {
+    setup("Rapid trigger 1%: noise can't make a key flicker");
+    for (int k = 0; k < KEYS; k++) {
+        sim[k].noise = k % 2 ? 4.6 : 2.5;
+        keystroke(k);
+    }
+    idle_for(40000);
+    for (int k = 0; k < KEYS; k++) {
+        hall_key_set_rapid_trigger(&hk, k, 1);
+    }
+    scan();
+
+    int extra = 0;
+    for (int round = 0; round < 100; round++) {
+        for (int k = 0; k < KEYS; k++) {
+            sim[k].depth_um = TRAVEL_UM * (62 + 2 * k) / 100.0;
+        }
+        n_events = 0;
+        idle_for(190);
+        extra += n_events - KEYS;
+        for (int k = 0; k < KEYS; k++) {
+            sim[k].depth_um = TRAVEL_UM * 54 / 100.0;
+        }
+        n_events = 0;
+        idle_for(190);
+        extra += n_events - KEYS;
+        for (int k = 0; k < KEYS; k++) {
+            sim[k].depth_um = 0;
+        }
+        idle_for(50);
+    }
+    expect(extra == 0, "held still 3600 times, pressed or just released: %d extra events", extra);
+}
+
+static void test_rapid_layer_change(void) {
+    setup_rapid("Rapid trigger turned off while a key hovers after a rapid release");
+    move_to(0, 100, 30);
+    move_to(0, 75, 30);
+    expect(!keys[0].pressed, "released at 75%%");
+    int from = n_events;
+    hall_key_set_rapid_trigger(&hk, 0, 0);
+    idle_for(100);
+    move_to(0, 100, 30);
+    expect(count_events(0, from) == 0, "no press until it has been up");
+    move_to(0, 0, 60);
+    keystroke(0);
+    expect(count_events(0, from) == 2, "then presses again");
+}
+
 static void test_quiet_at_rest(void) {
     setup("Nothing presses at rest, with noise");
     for (int k = 0; k < KEYS; k++) {
@@ -842,6 +966,11 @@ int main(int argc, char **argv) {
     test_noise_floor();
     test_mouse_actuation();
     test_actuation_mid_stroke();
+    test_rapid_trigger();
+    test_rapid_bounce();
+    test_rapid_hold();
+    test_rapid_noise();
+    test_rapid_layer_change();
     test_first_keystroke();
     test_learned_keystroke();
     test_magnet_variation();

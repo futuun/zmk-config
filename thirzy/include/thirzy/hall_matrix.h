@@ -29,8 +29,11 @@ int thirzy_hall_matrix_position_depth(uint32_t position);
 int thirzy_hall_matrix_read_input_mv(uint8_t input);
 
 /**
- * Actuation for the key at a keymap position on this half, in percent of
- * its travel, or -1 for the default (actuation-percent). Takes effect once
+ * Actuation for the key at a keymap position on this half, in percent of its
+ * travel, or -1 for the default (default-actuation-percent). Takes effect once
  * the key is up. Positions on the other half are ignored.
  */
 void thirzy_hall_matrix_set_actuation(uint32_t position, int percent);
+
+/** The same for rapid trigger (0: off, -1: default-rapid-trigger-percent). */
+void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent);

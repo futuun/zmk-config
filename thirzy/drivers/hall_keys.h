@@ -36,6 +36,11 @@ struct hall_key {
     uint8_t release_percent; /* ...and releases */
     uint8_t next_press;      /* asked for: takes over once the key is up */
     uint8_t next_release;
+    uint8_t rapid_percent; /* rapid trigger: how far it turns to release or press (0: off) */
+    uint8_t next_rapid;
+    bool rapid_up;      /* rapid trigger released it, and it hasn't come up to release_at yet */
+    int32_t turn;       /* deepest deflection since the press, or shallowest while rapid_up */
+    int64_t pressed_at; /* ms */
     bool rearm; /* was past its new press point then: waits until it's back up */
     int32_t last_d;       /* deflection in the previous scan */
     int8_t dir;           /* +1: the reading rises on a press */
@@ -100,6 +105,12 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now);
  */
 void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
                             uint8_t release_percent);
+
+/*
+ * Rapid trigger for key k: it releases once it rises this much of its travel,
+ * and presses again once it goes down as much. 0: off. Changes like actuation.
+ */
+void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent);
 
 /* A zero field measured earlier (from settings) */
 void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero);

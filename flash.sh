@@ -2,10 +2,10 @@
 # Flash a .uf2 onto a XIAO in bootloader mode (double-tap reset, or the
 # &bootloader key on that half's SYSTEM layer).
 #
-#   ./flash.sh left|right [debug|sweep|wipe]   firmware/thirzy_<half>[_debug|_sweep|_wipe].uf2
+#   ./flash.sh left|right [debug|sweep|strokes|wipe]   firmware/thirzy_<half>[_debug|_sweep|_strokes|_wipe].uf2
 #   ./flash.sh reset                     firmware/settings_reset.uf2
 #   ./flash.sh path/to/file.uf2
-#   ./flash.sh nrf54 left|right [debug|sweep|wipe]
+#   ./flash.sh nrf54 left|right [debug|sweep|strokes|wipe]
 #                                        build/thirzy_<half>_nrf54[_...], through
 #                                        the XIAO's on-board debugger
 #
@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 usage() {
-    echo "usage: $0 [nrf54] left|right [debug|sweep|wipe] | reset | file.uf2" >&2
+    echo "usage: $0 [nrf54] left|right [debug|sweep|strokes|wipe] | reset | file.uf2" >&2
     exit 1
 }
 
@@ -26,7 +26,7 @@ case "${1-}" in
     left | right)
         case "${2-}" in
             "") UF2=firmware/thirzy_$1.uf2 ;;
-            debug | sweep | wipe) UF2=firmware/thirzy_$1_$2.uf2 ;;
+            debug | sweep | strokes | wipe) UF2=firmware/thirzy_$1_$2.uf2 ;;
             *) usage ;;
         esac
         ;;
@@ -41,7 +41,7 @@ case "${1-}" in
         esac
         case "${3-}" in
             "") BUILD=build/thirzy_$2_nrf54 ;;
-            debug | sweep | wipe) BUILD=build/thirzy_$2_nrf54_$3 ;;
+            debug | sweep | strokes | wipe) BUILD=build/thirzy_$2_nrf54_$3 ;;
             *) usage ;;
         esac
         [[ -d $BUILD ]] || { echo "$BUILD not found -- run ./build.sh nrf54 first" >&2; exit 1; }

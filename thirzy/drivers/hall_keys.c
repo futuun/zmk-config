@@ -69,6 +69,17 @@ void hall_log(char level, const char *fmt, ...);
  */
 #define ZERO_AFTER_MS 30000
 
+/*
+ * Rapid trigger only acts this long after a press. After that the key is
+ * being held (Shift on the home row, say), and easing off must not let it go.
+ */
+#define RAPID_MS 200
+/*
+ * After a rapid release, this deep always presses again. Otherwise a key let
+ * go near the bottom could need more travel than it has left.
+ */
+#define RAPID_DEEP_PERCENT 90
+
 /* Range learning skips growth smaller than this (noise at bottom-out)... */
 #define RANGE_STEP 3
 /* ...and asks for a save once a range has grown this much since the last */
@@ -105,22 +116,39 @@ static float closing(const struct hall_key *key) {
 }
 
 /* Reading change from rest at a share of the travel */
-static int32_t deflection_at(const struct hall_key *key, int percent) {
+static int32_t deflection_at(const struct hall_key *key, float percent) {
     float s = 1.0f - percent / 100.0f * closing(key);
 
     return lroundf(key->field / (s * s * s)) - key->field;
+}
+
+/* The other way around: percent of the travel at a reading change above 0 */
+static float percent_at(const struct hall_key *key, int32_t d) {
+    return 100.0f * (1.0f - cbrtf((float)key->field / (key->field + d))) / closing(key);
 }
 
 int32_t hall_key_depth(const struct hall_keys *hk, int k, int32_t raw) {
     const struct hall_key *key = &hk->keys[k];
     int32_t d = key->dir * (raw - key->rest);
 
-    if (d <= 0) {
-        return 0;
-    }
+    return d <= 0 ? 0 : min32(lroundf(percent_at(key, d) * 10.0f), 1000);
+}
 
-    float p = (1.0f - cbrtf((float)key->field / (key->field + d))) / closing(key);
-    return min32(lroundf(p * 1000.0f), 1000);
+/*
+ * Rapid trigger's release and press points, counted from the key's turning
+ * point. At least two noise bands away, so noise can't make it flicker.
+ */
+static int32_t rapid_release_at(const struct hall_key *key) {
+    float percent = percent_at(key, key->turn) - key->rapid_percent;
+
+    return min32(deflection_at(key, percent), key->turn - 2 * noise_band(key));
+}
+
+static int32_t rapid_press_at(const struct hall_key *key) {
+    float percent = fminf(percent_at(key, key->turn) + key->rapid_percent, RAPID_DEEP_PERCENT);
+    int32_t d = max32(deflection_at(key, percent), key->turn + 2 * noise_band(key));
+
+    return max32(d, key->press_at);
 }
 
 /*
@@ -198,6 +226,7 @@ static void set_no_switch(struct hall_key *key) {
 
 static void report(struct hall_keys *hk, int k, bool pressed, int64_t now) {
     hk->keys[k].pressed = pressed;
+    hk->keys[k].rapid_up = false;
     hk->last_change = now;
 
     LOG_DBG("K%d %s", k + 1, pressed ? "pressed" : "released");
@@ -226,6 +255,8 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
     key->grew = false;
     key->press_percent = key->next_press;
     key->release_percent = key->next_release;
+    key->rapid_percent = key->next_rapid;
+    key->rapid_up = false;
     key->rearm = false;
     update_key(hk, key);
     key->no_switch = false;
@@ -244,6 +275,10 @@ void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
                             uint8_t release_percent) {
     hk->keys[k].next_press = press_percent;
     hk->keys[k].next_release = release_percent;
+}
+
+void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent) {
+    hk->keys[k].next_rapid = percent;
 }
 
 void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero) {
@@ -489,17 +524,34 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
         int32_t d = key->dir * (r - key->rest);
 
         if (!key->pressed &&
-            (key->press_percent != key->next_press || key->release_percent != key->next_release)) {
+            (key->press_percent != key->next_press || key->release_percent != key->next_release ||
+             key->rapid_percent != key->next_rapid)) {
             key->press_percent = key->next_press;
             key->release_percent = key->next_release;
+            key->rapid_percent = key->next_rapid;
+            key->rapid_up = false;
             update_key(hk, key);
             /* Say a layer change caught it mid-stroke: no press until it's back up */
             key->rearm = d >= key->press_at;
         }
 
+        /* Where rapid trigger releases a pressed key, or lets it press again */
+        int32_t release_at = key->release_at;
+        int32_t press_at = key->press_at;
+
+        if (key->pressed && key->rapid_percent && now - key->pressed_at < RAPID_MS) {
+            key->turn = max32(key->turn, d);
+            release_at = max32(release_at, rapid_release_at(key));
+        } else if (key->rapid_up && d > key->release_at) {
+            key->turn = min32(key->turn, d);
+            press_at = rapid_press_at(key);
+        }
+
         if (key->pressed) {
-            if (d <= key->release_at) {
+            if (d <= release_at) {
                 report(hk, k, false, now);
+                key->rapid_up = d > key->release_at;
+                key->turn = d;
                 still_reset(key, r, now);
                 if (key->grew) {
                     key->grew = false;
@@ -510,7 +562,9 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
                 learn_range(hk, k, d);
                 any_down = true;
             }
-        } else if (d >= key->press_at && !key->rearm) {
+        } else if (d >= press_at && !key->rearm) {
+            key->turn = d;
+            key->pressed_at = now;
             int32_t at = hall_key_depth(hk, k, r);
             int i = n_presses++;
 
@@ -524,6 +578,7 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
         } else {
             if (d <= key->release_at) {
                 key->rearm = false;
+                key->rapid_up = false;
             }
             track_rest(hk, k, r, now);
         }

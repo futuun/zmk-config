@@ -13,6 +13,7 @@ if(CONFIG_KSCAN_HALL_MATRIX OR CONFIG_THIRZY_INDICATOR)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_INDICATOR src/indicator.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_HALL_RECALIBRATE
                                  src/behavior_hall_recalibrate.c)
+    zephyr_library_sources_ifdef(CONFIG_THIRZY_KEY_LISTS src/key_lists.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_ANALOG_MOUSE src/analog_mouse.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_ANALOG_MOUSE src/behavior_analog_mouse.c)
     zephyr_library_sources_ifdef(CONFIG_THIRZY_BEHAVIOR_ANALOG_SPEED src/behavior_analog_speed.c)

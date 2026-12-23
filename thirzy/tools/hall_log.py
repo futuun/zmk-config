@@ -27,7 +27,7 @@ ZERO_OFF = 20
 LINE = re.compile(r"\[(\d+):(\d+):(\d+)\.(\d+),\d+\] <(\w+)> (\w+): (.*)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TABLE = ("rest", "bott", "range", "sigma", "zero")
-READINGS = ("raw", "p-p", "depth", "um", "avg10", "dep10")
+READINGS = ("raw", "p-p", "depth", "um", "avg10", "dep10", "act", "rapid")
 
 
 def new_session(t):
@@ -73,8 +73,8 @@ def add_message(session, t, level, module, msg):
             session["tables"][-1][word] = numbers
     elif module == "kscan_hall_matrix" and word == "scan":
         session["scan"].append(values.strip())
-    elif module == "kscan_hall_matrix" and word == "down":
-        pass  # depth of pressed keys every 100 ms: read the log itself
+    elif module == "kscan_hall_matrix" and word in ("down", "stroke"):
+        pass  # depth or readings of pressed keys: read the log itself
     elif module in ("kscan_hall_matrix", "thirzy_hall_cal") or level in ("wrn", "err"):
         session["events"].append((t, module, msg))
 

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  ZMK's keymap with settings per key in its layers, see docs/key-feel.md. ZMK's
+  own binding doesn't allow them, so this one goes in front of it in the
+  keymap's compatible.
+
+compatible: "thirzy,keymap"
+
+include: zmk,keymap.yaml
+
+child-binding:
+  properties:
+    actuation-percent:
+      type: array
+      description: |
+        Depth at which each key presses, in percent of its travel, one number
+        per key. _ is the kscan's default-actuation-percent.
+    rapid-trigger-percent:
+      type: array
+      description: |
+        How far each key has to come up to release, and go down to press
+        again. 0 is off, _ is the kscan's default-rapid-trigger-percent.

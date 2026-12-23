@@ -148,6 +148,12 @@
             #binding-cells = <1>;
             display-name = "Analog mouse speed";
         };
+
+        /* Not for the keymap: tells the left half which layers are active */
+        layers: layers {
+            compatible = "thirzy,behavior-layers";
+            #binding-cells = <1>;
+        };
     };
 };
 

@@ -17,13 +17,13 @@ description: |
   Keys are numbered down the columns (key n = (n - 1) % rows, column
   (n - 1) / rows), like the board's silkscreen.
 
-  Every key presses at the same share of its travel (actuation-percent),
-  except keys bound to &amv/&asc on the active layer, which use theirs. The
-  driver learns each key's rest, bottom-out, magnet polarity and noise by
-  itself (and its sensor's zero field, once its switch has been out),
-  keeps the bottom-outs, polarities and zero fields in settings, and fits a
-  model of the magnet (field ~ 1/distance^3) to each key to turn readings
-  into travel. Defaults in ADC counts are for the nRF52.
+  Every key presses at the same share of its travel
+  (default-actuation-percent), unless the active layer has another one for it
+  (thirzy,keymap). The driver learns each key's rest, bottom-out, magnet
+  polarity and noise by itself (and its sensor's zero field, once its switch
+  has been out), keeps the bottom-outs, polarities and zero fields in
+  settings, and fits a model of the magnet (field ~ 1/distance^3) to each key
+  to turn readings into travel. Defaults in ADC counts are for the nRF52.
 
   Reports keys as input events, like Zephyr's own key matrix drivers: name
   it as the input of ZMK's physical layout.
@@ -86,15 +86,14 @@ properties:
       seen on rev 1) moves its key's actuation by up to 0.07 mm. Once a
       key's switch has been out for 5 s, it uses its sensor's own.
 
-  actuation-percent:
+  default-actuation-percent:
     type: int
     default: 57
     description: |
       Depth at which a key presses, in percent of its travel (57 is 2.0 mm
-      of 3.5). No key presses closer to rest than 9 times its noise (about
-      10% of the travel on rev 1), so 0 means as shallow as noise allows.
-      Keys bound to &amv/&asc on the active layers use that behavior's
-      actuation-percent instead.
+      of 3.5), unless its layer sets another one. No key presses closer to
+      rest than 9 times its noise, so 0 means as shallow as noise allows.
+      See docs/key-feel.md.
 
   release-hysteresis-percent:
     type: int
@@ -102,6 +101,14 @@ properties:
     description: |
       A pressed key releases once it rises this far above the actuation
       point, but never closer to rest than 6 times its noise.
+
+  default-rapid-trigger-percent:
+    type: int
+    default: 0
+    description: |
+      How far a key has to come up to release, and go down to press again, in
+      percent of its travel, unless its layer sets another one. 0 is off. See
+      docs/key-feel.md.
 
   range-min:
     type: int

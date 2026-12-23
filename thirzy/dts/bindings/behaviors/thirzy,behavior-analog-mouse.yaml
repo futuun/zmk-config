@@ -7,8 +7,8 @@ description: |
   MOVE_Y(y).
 
   Runs on the half the key is on, so its node name must fit ZMK's split
-  behavior name (8 characters). Keys bound to it on the active layers press
-  at its actuation-percent instead of the kscan's.
+  behavior name (8 characters). Give its keys a shallow actuation in their
+  layer (thirzy,keymap), so the movement starts early.
 
 compatible: "thirzy,behavior-analog-mouse"
 
@@ -22,11 +22,3 @@ properties:
   y-input-code:
     type: int
     required: true
-
-  actuation-percent:
-    type: int
-    default: 0
-    description: |
-      Depth at which keys bound to this behavior press while their layer is
-      active, in percent of the travel (0: as shallow as noise allows). Only
-      for keys on the half with the keymap (the central).

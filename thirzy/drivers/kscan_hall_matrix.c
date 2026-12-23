@@ -27,6 +27,7 @@
  *   stands in.
  * - noise: measured whenever a released key sits still. No key presses or
  *   releases closer to rest than its noise allows.
+ * - rapid trigger: a key can release and press again part-way down.
  * Every key presses at the same share of its travel. A dipole model of the
  * magnet (field ~ 1/distance^3), fitted to each key's rest and bottom-out
  * readings, turns that share into a reading, so neither the magnet's
@@ -86,17 +87,20 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 #define IDLE_PERIOD_US DT_PROP(NODE, idle_period_us)
 #define IDLE_TIMEOUT_MS DT_PROP(NODE, idle_timeout_ms)
 #define OVERSAMPLE DT_PROP(NODE, oversample)
-#define ACTUATION_PERCENT DT_PROP(NODE, actuation_percent)
+#define DEFAULT_ACTUATION_PERCENT DT_PROP(NODE, default_actuation_percent)
 #define HYSTERESIS_PERCENT DT_PROP(NODE, release_hysteresis_percent)
+#define DEFAULT_RAPID_PERCENT DT_PROP(NODE, default_rapid_trigger_percent)
 
 BUILD_ASSERT(KEYS <= HALL_KEYS_MAX, "Too many keys");
 BUILD_ASSERT(ROWS <= ARRAY_SIZE(NRF_SAADC->CH), "One SAADC channel per row");
 BUILD_ASSERT(OVERSAMPLE >= 1 && OVERSAMPLE <= 256 && (OVERSAMPLE & (OVERSAMPLE - 1)) == 0,
              "oversample must be a power of two from 1 to 256");
-BUILD_ASSERT(ACTUATION_PERCENT >= 0 && ACTUATION_PERCENT < 100,
-             "actuation-percent must be between 0 and 99");
-BUILD_ASSERT(HYSTERESIS_PERCENT >= 0 && HYSTERESIS_PERCENT <= ACTUATION_PERCENT,
-             "release-hysteresis-percent must be between 0 and actuation-percent");
+BUILD_ASSERT(DEFAULT_ACTUATION_PERCENT >= 0 && DEFAULT_ACTUATION_PERCENT < 100,
+             "default-actuation-percent must be between 0 and 99");
+BUILD_ASSERT(HYSTERESIS_PERCENT >= 0 && HYSTERESIS_PERCENT <= DEFAULT_ACTUATION_PERCENT,
+             "release-hysteresis-percent must be between 0 and default-actuation-percent");
+BUILD_ASSERT(DEFAULT_RAPID_PERCENT >= 0 && DEFAULT_RAPID_PERCENT < 100,
+             "default-rapid-trigger-percent must be between 0 and 99");
 BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
                  DT_PROP(NODE, range_min) <= DT_PROP(NODE, range_max) &&
                  DT_PROP(NODE, range_max) <= UINT16_MAX,
@@ -143,9 +147,10 @@ static const uint32_t transform_map[] = DT_PROP(TRANSFORM, map);
 /* Depth of each pressed key in tenths of a percent of its travel, 0 otherwise. Read without the lock */
 static atomic_t depth[KEYS];
 
-/* Actuation each key should have, in percent (-1: the default). Set without the lock */
+/* Actuation and rapid trigger each key should have, in percent (-1: the default). Set without the lock */
 static atomic_t want_actuation[KEYS];
-static atomic_t actuation_changed;
+static atomic_t want_rapid[KEYS];
+static atomic_t settings_changed;
 
 static void report(struct hall_keys *hk, int k, bool pressed);
 #if IS_ENABLED(CONFIG_SETTINGS)
@@ -251,16 +256,19 @@ static void log_keys(const char *label, const int32_t *values) {
 /*
  * Rest, bottom-out reading (0: not pressed down fully yet), range (negative:
  * the reading falls on a press), noise at rest in tenths of a count (0: not
- * measured yet) and the sensor's own zero field (0: its switch hasn't been
- * out yet). -1: no sensor output, or no switch.
+ * measured yet), the sensor's own zero field (0: its switch hasn't been out
+ * yet), actuation and rapid trigger in percent. -1: no sensor output, or no switch.
  */
 static void log_calibration(void) {
-    int32_t rest[KEYS], bottom[KEYS], range[KEYS], sigma[KEYS], zero[KEYS];
+    int32_t rest[KEYS], bottom[KEYS], range[KEYS], sigma[KEYS], zero[KEYS], act[KEYS],
+        rapid[KEYS];
 
     for (int k = 0; k < KEYS; k++) {
         const struct hall_key *key = &key_state[k];
 
         zero[k] = key->zero;
+        act[k] = key->press_percent;
+        rapid[k] = key->rapid_percent;
         if (key->dead || key->no_switch) {
             rest[k] = bottom[k] = range[k] = sigma[k] = -1;
             continue;
@@ -276,6 +284,8 @@ static void log_calibration(void) {
     log_keys("range", range);
     log_keys("sigma", sigma);
     log_keys("zero", zero);
+    log_keys("act", act);
+    log_keys("rapid", rapid);
 }
 
 static void cols_off(void) {
@@ -717,22 +727,33 @@ int thirzy_hall_matrix_position_depth(uint32_t position) {
     return k < 0 ? -1 : (int)atomic_get(&depth[k]);
 }
 
-void thirzy_hall_matrix_set_actuation(uint32_t position, int percent) {
+static void set_percent(atomic_t *want, uint32_t position, int percent) {
     int k = position_key(position);
 
     percent = CLAMP(percent, -1, 99);
-    if (k >= 0 && atomic_set(&want_actuation[k], percent) != percent) {
-        atomic_set(&actuation_changed, 1);
+    if (k >= 0 && atomic_set(&want[k], percent) != percent) {
+        atomic_set(&settings_changed, 1);
     }
 }
 
-/* Each key's actuation as asked for, the release hysteresis below it */
-static void apply_actuation(void) {
+void thirzy_hall_matrix_set_actuation(uint32_t position, int percent) {
+    set_percent(want_actuation, position, percent);
+}
+
+void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent) {
+    set_percent(want_rapid, position, percent);
+}
+
+/* Each key's settings as asked for, the release hysteresis below its actuation */
+static void apply_settings(void) {
     for (int k = 0; k < KEYS; k++) {
         int percent = (int)atomic_get(&want_actuation[k]);
-        int press = percent < 0 ? ACTUATION_PERCENT : percent;
+        int press = percent < 0 ? DEFAULT_ACTUATION_PERCENT : percent;
 
         hall_key_set_actuation(&hall.keys, k, press, press - MIN(press, HYSTERESIS_PERCENT));
+
+        percent = (int)atomic_get(&want_rapid[k]);
+        hall_key_set_rapid_trigger(&hall.keys, k, percent < 0 ? DEFAULT_RAPID_PERCENT : percent);
     }
 }
 
@@ -1066,6 +1087,60 @@ static void log_depths(int64_t now) {
 
 #endif /* CONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS > 0 */
 
+#if IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_STROKE_LOG)
+
+#define STROKE_SAMPLES 64
+/* A stroke ends after this many scans back up */
+#define STROKE_END 20
+
+static struct {
+    uint16_t raw[STROKE_SAMPLES];
+    int64_t start;
+    uint8_t count;
+    uint8_t up; /* scans in a row near rest */
+    bool active;
+} strokes[KEYS];
+
+/* "stroke K5 @81234 8a18b2...": when the first scan was (ms), then each scan's reading in hex */
+static void log_stroke(int k) {
+    static char line[32 + 3 * STROKE_SAMPLES];
+    int len = snprintk(line, sizeof(line), "stroke K%d @%u ", k + 1, (uint32_t)strokes[k].start);
+
+    for (int i = 0; i < strokes[k].count; i++) {
+        len += snprintk(line + len, sizeof(line) - len, "%03x", strokes[k].raw[i]);
+    }
+    LOG_INF("%s", line);
+    strokes[k].count = 0;
+}
+
+/* Every scan of each key from ~13% down until it's back up */
+static void record_strokes(int64_t now) {
+    for (int k = 0; k < KEYS; k++) {
+        const struct hall_key *key = &key_state[k];
+        bool down = !key->dead && !key->no_switch &&
+                    key->dir * ((int32_t)hall.raw[k] - key->rest) > key->range / 20;
+
+        if (down) {
+            strokes[k].active = true;
+            strokes[k].up = 0;
+        } else if (!strokes[k].active) {
+            continue;
+        } else if (++strokes[k].up >= STROKE_END) {
+            strokes[k].active = false;
+        }
+
+        if (strokes[k].count == 0) {
+            strokes[k].start = now;
+        }
+        strokes[k].raw[strokes[k].count++] = hall.raw[k];
+        if (strokes[k].count == STROKE_SAMPLES || !strokes[k].active) {
+            log_stroke(k);
+        }
+    }
+}
+
+#endif /* IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_STROKE_LOG) */
+
 static void scan_thread(void *p1, void *p2, void *p3) {
     /* The only calibration: slow offset drift looks like rest drift, which the keys follow */
     int err = saadc_init();
@@ -1108,8 +1183,8 @@ static void scan_thread(void *p1, void *p2, void *p3) {
         }
 #endif
 
-        if (atomic_cas(&actuation_changed, 1, 0)) {
-            apply_actuation();
+        if (atomic_cas(&settings_changed, 1, 0)) {
+            apply_settings();
         }
 
         if (!err) {
@@ -1123,6 +1198,9 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 #endif
 #if CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0
             log_sweep(now);
+#endif
+#if IS_ENABLED(CONFIG_KSCAN_HALL_MATRIX_STROKE_LOG)
+            record_strokes(now);
 #endif
             bool idle = !any_down && now - hall.keys.last_change >= IDLE_TIMEOUT_MS;
             uint32_t period = idle ? IDLE_PERIOD_US : ACTIVE_PERIOD_US;
@@ -1207,7 +1285,7 @@ static int hall_init(const struct device *dev) {
     for (int k = 0; k < KEYS; k++) {
         atomic_set(&want_actuation[k], -1);
     }
-    apply_actuation();
+    apply_settings();
 
     k_mutex_init(&hall.lock);
     k_sem_init(&hall.resume, 0, 1);
