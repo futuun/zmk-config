@@ -4,12 +4,12 @@ config KSCAN_HALL_MATRIX
     bool "Analog Hall-effect key matrix"
     default y
     depends on DT_HAS_THIRZY_KSCAN_HALL_MATRIX_ENABLED
-    depends on KSCAN
     # It drives the SAADC, TIMER2 and a PPI channel itself, so the SAADC's
     # devicetree node stays disabled
-    depends on SOC_SERIES_NRF52X
+    depends on SOC_SERIES_NRF52
     select GPIO
-    select NRFX_PPI
+    select INPUT
+    select NRFX_GPPI
     help
       Key scan for a matrix of linear Hall sensors: one GPIO per column
       enables its sensors, the nRF SAADC reads them, one input per row. See

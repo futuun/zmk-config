@@ -1,0 +1,32 @@
+From 1d1eb5d9645bbfbe437413ddba2b779e5c7b60b3 Mon Sep 17 00:00:00 2001
+From: Peter Johanson <peter@peterjohanson.com>
+Date: Wed, 24 Jun 2026 07:02:00 -0600
+Subject: [PATCH] Revert "pm: only define slots if CONFIG_PM is enabled"
+
+This reverts commit 2ebb8fad7e36c8db74e81dc8c31690b8e40c472d.
+---
+ include/zephyr/pm/device.h | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/include/zephyr/pm/device.h b/include/zephyr/pm/device.h
+index f7c008f3cf2ce..0b1cea5096bf1 100644
+--- a/include/zephyr/pm/device.h
++++ b/include/zephyr/pm/device.h
+@@ -272,7 +272,6 @@ BUILD_ASSERT(offsetof(struct pm_device_isr, base) == 0);
+  */
+ #define Z_PM_DEVICE_NAME(dev_id) _CONCAT(__pm_device_, dev_id)
+ 
+-#ifdef CONFIG_PM
+ /**
+  * @brief Define device PM slot.
+  *
+@@ -287,9 +286,6 @@ BUILD_ASSERT(offsetof(struct pm_device_isr, base) == 0);
+ #define Z_PM_DEVICE_DEFINE_SLOT(dev_id)					\
+ 	static STRUCT_SECTION_ITERABLE_ALTERNATE(pm_device_slots, device, \
+ 			_CONCAT(__pm_slot_, dev_id))
+-#else
+-#define Z_PM_DEVICE_DEFINE_SLOT(dev_id)
+-#endif /* CONFIG_PM */
+ 
+ #ifdef CONFIG_PM_DEVICE
+ /**

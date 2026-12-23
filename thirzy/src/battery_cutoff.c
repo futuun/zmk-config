@@ -75,8 +75,9 @@ static int battery_mv(void) {
 static void power_off(int mv) {
     LOG_WRN("Battery at %d mV, below %d mV: powering off", mv, CUTOFF_MV);
 
-#if DT_HAS_CHOSEN(zmk_kscan)
-    pm_device_action_run(DEVICE_DT_GET(DT_CHOSEN(zmk_kscan)), PM_DEVICE_ACTION_SUSPEND);
+#if DT_HAS_COMPAT_STATUS_OKAY(thirzy_kscan_hall_matrix)
+    pm_device_action_run(DEVICE_DT_GET(DT_INST(0, thirzy_kscan_hall_matrix)),
+                         PM_DEVICE_ACTION_SUSPEND);
 #endif
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
     thirzy_indicator_off();

@@ -2,13 +2,31 @@ manifest:
   remotes:
     - name: zmkfirmware
       url-base: https://github.com/zmkfirmware
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
     - name: urob
       url-base: https://github.com/urob
   projects:
     - name: zmk
       remote: zmkfirmware
       revision: 4dd95d7840eb3d5a3f59bb29fbf1ab054715ef85
-      import: app/west.yml
+      import:
+        file: app/west.yml
+        name-allowlist:
+          - lvgl
+          - zmk-studio-messages
+    # ZMK itself is still on 4.1
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.5.1
+      clone-depth: 1
+      import:
+        name-allowlist:
+          - cmsis_6
+          - hal_nordic
+          - mbedtls
+          - nanopb
+          - tf-psa-crypto
     - name: zmk-unicode
       remote: urob
       revision: a1ee16236de5f912a57cd4fe619b0d63b94ea9e5

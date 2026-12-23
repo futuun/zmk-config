@@ -43,7 +43,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
-#include <zephyr/drivers/kscan.h>
+#include <zephyr/input/input.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -55,7 +55,9 @@
 #include <zephyr/sys/util.h>
 #include <hal/nrf_saadc.h>
 #include <hal/nrf_timer.h>
-#include <nrfx_ppi.h>
+#include <helpers/nrfx_gppi.h>
+/* Not a public header, but the only place with nrfx_saadc_ain_get() */
+#include <drivers/src/nrfx_saadc_common.h>
 
 #include <thirzy/hall_matrix.h>
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
@@ -127,7 +129,7 @@ BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
 static const struct gpio_dt_spec cols[] = {
     DT_FOREACH_PROP_ELEM_SEP(NODE, col_gpios, GPIO_DT_SPEC_GET_BY_IDX, (, ))};
 
-/* SAADC input of each row (NRF_SAADC_AINx, the same numbers as its PSELP register) */
+/* SAADC input of each row (NRF_SAADC_AINx; nrfx_saadc_ain_get() has the register's value) */
 static const uint8_t row_inputs[] = DT_PROP(NODE, row_inputs);
 
 /* Keymap position to key on this half: the layout's RC(row, col), minus this half's offsets */
@@ -161,8 +163,6 @@ static struct hall_key key_state[KEYS];
 
 static struct {
     const struct device *dev;
-    kscan_callback_t callback;
-    atomic_t enabled;
 
     /* Held while a scan is processed, and by whatever touches the keys */
     struct k_mutex lock;
@@ -212,9 +212,9 @@ static struct {
 };
 
 static void report(struct hall_keys *hk, int k, bool pressed) {
-    if (atomic_get(&hall.enabled) && hall.callback) {
-        hall.callback(hall.dev, KEY_ROW(k), KEY_COL(k), pressed);
-    }
+    input_report_abs(hall.dev, INPUT_ABS_X, KEY_COL(k), false, K_FOREVER);
+    input_report_abs(hall.dev, INPUT_ABS_Y, KEY_ROW(k), false, K_FOREVER);
+    input_report_key(hall.dev, INPUT_BTN_TOUCH, pressed, true, K_FOREVER);
 }
 
 #if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
@@ -352,7 +352,8 @@ static int saadc_init(void) {
     nrf_saadc_oversample_set(NRF_SAADC, LOG2(OVERSAMPLE));
     for (int r = 0; r < ROWS; r++) {
         nrf_saadc_channel_init(NRF_SAADC, r, &channel);
-        nrf_saadc_channel_input_set(NRF_SAADC, r, row_inputs[r], NRF_SAADC_INPUT_DISABLED);
+        nrf_saadc_channel_input_set(NRF_SAADC, r, nrfx_saadc_ain_get(row_inputs[r]),
+                                    NRF_SAADC_INPUT_DISABLED);
     }
 
     nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_END);
@@ -500,7 +501,8 @@ static int read_input_mv(uint8_t input) {
     };
 
     nrf_saadc_channel_init(NRF_SAADC, ROWS, &channel);
-    nrf_saadc_channel_input_set(NRF_SAADC, ROWS, input, NRF_SAADC_INPUT_DISABLED);
+    nrf_saadc_channel_input_set(NRF_SAADC, ROWS, nrfx_saadc_ain_get(input),
+                                NRF_SAADC_INPUT_DISABLED);
     nrf_saadc_int_disable(NRF_SAADC, NRF_SAADC_INT_END);
     nrf_saadc_buffer_init(NRF_SAADC, input_samples, ARRAY_SIZE(input_samples));
     nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_STARTED);
@@ -590,7 +592,7 @@ static int next_scan(void) {
 
 /* TIMER2 (one shot of SETTLE_US, 1 us ticks), a PPI channel and the SAADC interrupt */
 static int scan_hw_setup(void) {
-    nrf_ppi_channel_t ppi;
+    nrfx_gppi_handle_t ppi;
 
     /* The prescaler only changes while stopped */
     nrf_timer_task_trigger(SCAN_TIMER, NRF_TIMER_TASK_STOP);
@@ -602,13 +604,14 @@ static int scan_hw_setup(void) {
     nrf_timer_shorts_enable(SCAN_TIMER, NRF_TIMER_SHORT_COMPARE0_STOP_MASK |
                                             NRF_TIMER_SHORT_COMPARE0_CLEAR_MASK);
 
-    if (nrfx_ppi_channel_alloc(&ppi) != NRFX_SUCCESS) {
-        LOG_ERR("No PPI channel free");
-        return -EBUSY;
+    int err = nrfx_gppi_conn_alloc(
+        nrf_timer_event_address_get(SCAN_TIMER, NRF_TIMER_EVENT_COMPARE0),
+        nrf_saadc_task_address_get(NRF_SAADC, NRF_SAADC_TASK_SAMPLE), &ppi);
+    if (err) {
+        LOG_ERR("No PPI channel free (%d)", err);
+        return err;
     }
-    nrfx_ppi_channel_assign(ppi, nrf_timer_event_address_get(SCAN_TIMER, NRF_TIMER_EVENT_COMPARE0),
-                            nrf_saadc_task_address_get(NRF_SAADC, NRF_SAADC_TASK_SAMPLE));
-    nrfx_ppi_channel_enable(ppi);
+    nrfx_gppi_conn_enable(ppi);
 
     hall.scan_col = COLS;
     IRQ_CONNECT(DT_IRQN(ADC_NODE), DT_IRQ(ADC_NODE, priority), saadc_isr, NULL, 0);
@@ -1107,31 +1110,6 @@ static void scan_thread(void *p1, void *p2, void *p3) {
 K_KERNEL_STACK_DEFINE(scan_stack, CONFIG_KSCAN_HALL_MATRIX_THREAD_STACK_SIZE);
 static struct k_thread scan_thread_data;
 
-static int hall_configure(const struct device *dev, kscan_callback_t callback) {
-    if (!callback) {
-        return -EINVAL;
-    }
-
-    hall.callback = callback;
-    return 0;
-}
-
-static int hall_enable(const struct device *dev) {
-    atomic_set(&hall.enabled, 1);
-    return 0;
-}
-
-static int hall_disable(const struct device *dev) {
-    atomic_set(&hall.enabled, 0);
-    return 0;
-}
-
-static const struct kscan_driver_api hall_api = {
-    .config = hall_configure,
-    .enable_callback = hall_enable,
-    .disable_callback = hall_disable,
-};
-
 #if IS_ENABLED(CONFIG_PM_DEVICE)
 
 static int hall_pm_action(const struct device *dev, enum pm_device_action action) {
@@ -1201,4 +1179,4 @@ static int hall_init(const struct device *dev) {
 PM_DEVICE_DT_INST_DEFINE(0, hall_pm_action);
 
 DEVICE_DT_INST_DEFINE(0, hall_init, PM_DEVICE_DT_INST_GET(0), NULL, NULL, POST_KERNEL,
-                      CONFIG_KSCAN_INIT_PRIORITY, &hall_api);
+                      CONFIG_INPUT_INIT_PRIORITY, NULL);

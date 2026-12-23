@@ -25,9 +25,10 @@ description: |
   into travel. ADC counts assume 12
   bits with the sensors' supply as full scale.
 
-compatible: "thirzy,kscan-hall-matrix"
+  Reports keys as input events, like Zephyr's own key matrix drivers: name
+  it as the input of ZMK's physical layout.
 
-include: kscan.yaml
+compatible: "thirzy,kscan-hall-matrix"
 
 properties:
   col-gpios:

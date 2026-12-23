@@ -1,34 +1,30 @@
 # Plan: Thirzy on the XIAO nRF54LM20A Sense
 
-Goal: find out whether the nRF54LM20A reads the Hall sensors better than the nRF52840, on a spare rev 1 PCB with 13 switches, before any ZMK port. Background: ~/Projects/keyboard/notes/xiao-nrf54lm20a.md.
+Goal: run ZMK on the second pair of rev 1 PCBs, which have the nRF54LM20A Sense soldered on. Right half first, with 13 switches. Whether it reads the sensors better than the nRF52 is worth knowing, but decides nothing. Background: ~/Projects/keyboard/notes/xiao-nrf54lm20a.md.
 
-## Hardware prep
-- Solder the XIAO nRF54LM20A Sense onto a spare rev 1 PCB, Plus pads included; first check there's no copper under its extra pads (its battery pads sit ~0.6 mm further in).
-- Flashing and logs go through the on-board SAMD11 (SWD and a USB serial port): the nRF54 itself has no USB. The IPEX4 antenna only matters once Bluetooth runs.
-- Fit the 13 switches; the 5 empty positions read their sensor's zero field (half the sensor rail), so they double as rail monitors.
+## Step 1: Zephyr 4.5 on the nRF52 halves
+- The nRF54LM20A needs Zephyr 4.5 and ZMK is still on 4.1. What ZMK needs for it is in config/zephyr/, and build.sh applies it.
+- It builds since 2026-12-22. Left to do: flash both halves and use them until they're as stable as before. The last 4.1 firmware is in firmware/zephyr-4.1/.
 
-## Step 1: bare Zephyr bring-up, no ZMK
-- Separate west workspace on Zephyr v4.5, the first release with this board (`xiao_nrf54lm20a/nrf54lm20a/cpuapp`).
-- Hello world over the SAMD11 serial port, `west flash` through the SAMD11; IMU and microphone regulator off in an overlay; the nPM1300 charger driver started early (Seeed warns of boot loops otherwise).
-- Check the pin map against the schematic: rows on D0-D2 (AIN0-2), columns on D3-D10 as plain GPIO outputs.
+## Step 2: ZMK on the right nRF54 half, on its own
+- Look at Framework's ZMK fork first (github.com/FrameworkComputer/zmk): their wireless keyboard has the same chip and power chip, and its firmware was due to be published.
+- Flashing and logs go through the on-board SAMD11. Use `west flash --verify`, as a failed flash was once reported as a success, and never a mass erase.
+- The nRF54 has no USB of its own, so it's Bluetooth only: fit the antenna. Solder BAT+, or the sensor rail feeds back into the unused LED driver.
+- Zephyr's hello world first, then a ZMK board based on Zephyr's `xiao_nrf54lm20a/nrf54lm20a/cpuapp`, paired with the Mac. No split yet, so the daily keyboard's pairings stay out of it.
+- Off in the overlay: uart21, i2c22 and spi23 (their pins are our columns), the adc node (our driver programs the ADC itself), and the supply of the IMU and microphone. BUCK2 stays on, it feeds the sensors.
+- Start the nPM1300 charger driver early: Seeed warns of boot loops otherwise.
 
-## Step 2: ADC measurements in a small Zephyr app (nrfx HAL)
-- Scan like rev 1: one column on, 50 µs settle, the 3 rows, column off. Internal 0.9 V reference, gain 2/6 (2.7 V full scale), 12 and 14 bit.
-- Noise per key at 1x to 16x averaging, with and without chopping, and the scan time of each setting.
-- A settle sweep like settle_sweep.py; rows should now be ~1-3 µs apart instead of ~8.
-- Sensor rail drift: log the empty positions over warm-up, battery vs USB, and typing load. If it moves, test dividing every reading by it (ratiometric in software, no PCB change).
-- Baseline to beat, rev 1 on the nRF52: σ 2.0 counts at 2x, 0.58 ms per scan. Its logs are in nRF52-logs/: r-os*.log (noise per averaging level), exp-right-settle.log (settle curve), right-10-min-2.log (current firmware), exp-intref.log (the nRF52's internal reference, the only kind the nRF54 has).
+## Step 3: key scan
+- Right half: rows P1.00, P1.31, P1.30 (AIN0-2), columns P1.29, P1.08, P1.09, P1.04, P1.05, P1.06. Left half: columns P1.06, P1.09, P1.08, P1.07, P1.03, P1.29. Check them against the schematic.
+- Ready for both chips: the timer-to-ADC link, the ADC input numbers and the key events. hall_keys, the analog mouse and the behaviors carry over unchanged.
+- To write: a TIMER2x instance, the ADC's internal 0.9 V reference, one BURST setting for all channels, no 241/276 reset. Keep the drain after calibration. Avoid DPPIC20 channel 8, which Bluetooth uses but nrfx doesn't reserve.
+- The driver already marks the 5 positions without a switch. They read half the sensor rail, so they also show how steady it is.
 
-## Decision point
-- Port only if noise for the scan time is clearly better and the rail correction holds. Otherwise: an EXTREF divider on D5 (PCB change), or stay on the nRF52.
-
-## Step 3: ZMK, if it's a go
-- Start from the community ZMK port to Zephyr 4.5 (or ZMK's own move, if it has landed); add a ZMK board for this XIAO, Bluetooth only.
-- Scan driver: GPPI instead of nrfx_ppi (gone in nrfx 4), a TIMER2x instance, the nRF54 SAADC (one BURST setting for all channels, per-channel timing, no 241/276 reset, keep the drain after calibration). Avoid DPPIC20 channel 8, which the Bluetooth controller uses but nrfx doesn't reserve.
-- hall_keys, the analog mouse and the behaviors carry over unchanged. Battery from the nPM1300 (a small adapter for ZMK), the cutoff's USB check from the PMIC, the status light on P1.22-24.
-- Standalone first, not split: the other half stays on the nRF52 and ZMK's Zephyr 4.1, and a mixed split is its own question.
+## Step 4: the rest
+- Battery level and USB detection from the nPM1300, the battery cutoff, the status light on P1.22-24.
+- The left half, then the split.
+- Compare noise and scan time with the nRF52 (2.0 counts at 2x, 0.58 ms per scan, logs in nRF52-logs/). In mV: a count is 0.81 mV there and 0.66 mV here.
 
 ## Risks
-- On paper each conversion is no quieter (9 effective bits on both); the gain is speed and chopping.
-- The sensors' separate buck puts its ripple and drift straight into the readings.
-- ZMK on the nRF54 is unofficial, and Bluetooth split on it is untested.
+- The sensors get their own buck regulator, so its ripple and drift go straight into the readings. If that shows, divide every reading by an empty position's. Or give the ADC the rail as its reference on D5: on the right half a 1.8k resistor between J5 pins 7 and 8 does it, the left half would need a PCB change.
+- ZMK's Bluetooth split on the nRF54 is untested as far as we know. One report of this XIAO never showing up over Bluetooth on a newer Zephyr was closed unsolved.

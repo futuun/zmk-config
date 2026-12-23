@@ -1,0 +1,815 @@
+From e317f9b048d4a93c274af2fa701a3b637a0d350d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:15:20 +0100
+Subject: [PATCH] Build on Zephyr 4.5
+
+Only what the Thirzy boards need:
+- keys arrive as input events, as the kscan API is gone
+- the Bluetooth name goes into the advertising data by hand
+- the XIAO's own USB serial port is off, ZMK sets up USB itself
+- ADC inputs count from 0 now, in the two battery drivers
+- larger stacks, as Zephyr's Bluetooth needs more of them
+- the keyboard asks the computer for 2M radio itself, as before
+- existing pairings stay readable for Zephyr 4.1
+- names and options that Zephyr dropped or now has itself
+
+The board names, the input change and the XIAO change are from
+Peter Johanson's Zephyr 4.4 branch.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ app/CMakeLists.txt                            |  1 +
+ app/Kconfig                                   |  6 +-
+ app/Kconfig.defaults                          | 22 ++++++-
+ app/boards/kbdfans/tofu65/board.yml           |  1 +
+ app/boards/keebio/bdn9/board.yml              |  1 +
+ app/boards/kinesis/adv360pro/board.yml        |  2 +
+ app/boards/lowprokb/corneish_zen/board.yml    |  2 +
+ app/boards/mechwild/s40nc/board.yml           |  1 +
+ app/boards/moergo/glove80/board.yml           |  2 +
+ app/boards/nicekeyboards/nice60/board.yml     |  1 +
+ app/boards/olkb/planck/board.yml              |  1 +
+ app/boards/olkb/preonic/board.yml             |  1 +
+ app/boards/pierrechevalier83/ferris/board.yml |  1 +
+ app/boards/polarityworks/bt60/board.yml       |  2 +
+ app/boards/polarityworks/bt65/board.yml       |  1 +
+ app/boards/polarityworks/bt75/board.yml       |  1 +
+ app/boards/seeed/xiao_ble/xiao_ble_zmk.dts    | 13 +++++
+ .../seeed/xiao_ble/xiao_ble_zmk_defconfig     |  3 +
+ .../settings_reset/settings_reset.overlay     | 13 ++---
+ app/include/drivers/behavior.h                |  2 +-
+ app/include/drivers/ext_power.h               |  2 +-
+ app/include/drivers/input_processor.h         |  2 +-
+ app/include/dt-bindings/zmk/hid_usage.h       |  2 +
+ app/include/dt-bindings/zmk/hid_usage_pages.h |  2 +
+ app/include/zmk/hid.h                         |  6 +-
+ app/include/zmk/physical_layouts.h            |  3 -
+ app/module/boards/joric/nrfmicro/board.yml    |  1 +
+ .../jpconstantineau/bluemicro840/board.yml    |  1 +
+ .../boards/keycapsss/puchi_ble/board.yml      |  1 +
+ .../boards/makerdiary/nrf52840_m2/board.yml   |  1 +
+ app/module/boards/mechwild/pillbug/board.yml  |  1 +
+ .../boards/nicekeyboards/nice_nano/board.yml  |  1 +
+ app/module/boards/qmk/proton_c/board.yml      |  1 +
+ app/module/boards/zhiayang/mikoto/board.yml   |  1 +
+ .../drivers/sensor/battery/battery_nrf_vddh.c |  3 +-
+ .../sensor/battery/battery_voltage_divider.c  |  3 +-
+ app/src/ble.c                                 |  7 ++-
+ app/src/physical_layouts.c                    | 58 +++++--------------
+ app/src/split/bluetooth/Kconfig               |  4 +-
+ app/src/studio/Kconfig                        |  3 -
+ 40 files changed, 105 insertions(+), 75 deletions(-)
+
+diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
+index c41153cb..64131aa4 100644
+--- a/app/CMakeLists.txt
++++ b/app/CMakeLists.txt
+@@ -4,6 +4,7 @@ set(CONFIG_APPLICATION_DEFINED_SYSCALL true)
+ 
+ set(ZEPHYR_BOARD_ALIASES "boards/aliases.cmake")
+ set(ZEPHYR_EXTRA_MODULES "${ZMK_EXTRA_MODULES};${CMAKE_CURRENT_SOURCE_DIR}/module;${CMAKE_CURRENT_SOURCE_DIR}/keymap-module")
++list(APPEND SNIPPET_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+ 
+ # Find Zephyr. This also loads Zephyr's build system.
+ find_package(Zephyr REQUIRED HINTS ../zephyr)
+diff --git a/app/Kconfig b/app/Kconfig
+index fcfdfcbd..4ba9e49d 100644
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -205,7 +205,7 @@ config BT_CTLR_PHY_2M
+ 
+ config ZMK_BLE_THREAD_STACK_SIZE
+     int "BLE notify thread stack size"
+-    default 768
++    default 1024
+ 
+ config ZMK_BLE_THREAD_PRIORITY
+     int "BLE notify thread priority"
+@@ -522,7 +522,7 @@ config ZMK_PHYSICAL_LAYOUT_KEY_ROTATION
+ menuconfig ZMK_KSCAN
+     bool "ZMK KScan Integration"
+     default y
+-    select KSCAN
++    select INPUT
+ 
+ if ZMK_KSCAN
+ 
+@@ -654,7 +654,7 @@ if ZMK_LOW_PRIORITY_WORK_QUEUE
+ 
+ config ZMK_LOW_PRIORITY_THREAD_STACK_SIZE
+     int "Low priority thread stack size"
+-    default 768
++    default 1024
+ 
+ config ZMK_LOW_PRIORITY_THREAD_PRIORITY
+     int "Low priority thread priority"
+diff --git a/app/Kconfig.defaults b/app/Kconfig.defaults
+index 8800b454..94110f6e 100644
+--- a/app/Kconfig.defaults
++++ b/app/Kconfig.defaults
+@@ -1,10 +1,30 @@
+ # Copyright (c) 2024 The ZMK Contributors
+ # SPDX-License-Identifier: MIT
+ 
++# BT_CLR saves settings from this thread, on top of the key handling
+ config SYSTEM_WORKQUEUE_STACK_SIZE
+-    default 3072 if ZMK_DISPLAY
++    default 3072
++
++if ZMK_BLE
++
++# Both threads save settings, which takes more than Zephyr's own defaults
++config MAIN_STACK_SIZE
+     default 2048
+ 
++config BT_RX_STACK_SIZE
++    default 2200
++
++# Zephyr only asks for it as a central by now
++choice BT_AUTO_PHY_PERIPHERAL
++    default BT_AUTO_PHY_PERIPHERAL_2M
++endchoice
++
++# ZMK has no use for it, and it rewrites pairings so that Zephyr 4.1 misreads them
++config BT_GATT_AUTO_READ_CENTRAL_ADDR_RES
++    default n
++
++endif
++
+ # Basic
+ config BT_DEVICE_APPEARANCE
+     default 961
+diff --git a/app/boards/kbdfans/tofu65/board.yml b/app/boards/kbdfans/tofu65/board.yml
+index 9441c642..e2e7397a 100644
+--- a/app/boards/kbdfans/tofu65/board.yml
++++ b/app/boards/kbdfans/tofu65/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: tofu65
++  full_name: Tofu 65
+   vendor: kbdfans
+   socs:
+     - name: rp2040
+diff --git a/app/boards/keebio/bdn9/board.yml b/app/boards/keebio/bdn9/board.yml
+index a2c5917d..c2f5957a 100644
+--- a/app/boards/keebio/bdn9/board.yml
++++ b/app/boards/keebio/bdn9/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: bdn9
++  full_name: BDN9
+   vendor: keebio
+   socs:
+     - name: stm32f072xb
+diff --git a/app/boards/kinesis/adv360pro/board.yml b/app/boards/kinesis/adv360pro/board.yml
+index 8ec7f8f8..01e20965 100644
+--- a/app/boards/kinesis/adv360pro/board.yml
++++ b/app/boards/kinesis/adv360pro/board.yml
+@@ -1,11 +1,13 @@
+ boards:
+   - name: adv360pro_left
++    full_name: Advantage 360 Pro (Left)
+     vendor: kinesis
+     socs:
+       - name: nrf52840
+         variants:
+           - name: zmk
+   - name: adv360pro_right
++    full_name: Advantage 360 Pro (Right)
+     vendor: kinesis
+     socs:
+       - name: nrf52840
+diff --git a/app/boards/lowprokb/corneish_zen/board.yml b/app/boards/lowprokb/corneish_zen/board.yml
+index aafdcbd6..91e97ae0 100644
+--- a/app/boards/lowprokb/corneish_zen/board.yml
++++ b/app/boards/lowprokb/corneish_zen/board.yml
+@@ -1,5 +1,6 @@
+ boards:
+   - name: corneish_zen_left
++    full_name: Corneish Zen (Left)
+     vendor: lowprokb
+     socs:
+       - name: nrf52840
+@@ -13,6 +14,7 @@ boards:
+         - name: 2.0.0
+         - name: 1.0.0
+   - name: corneish_zen_right
++    full_name: Corneish Zen (Right)
+     vendor: lowprokb
+     socs:
+       - name: nrf52840
+diff --git a/app/boards/mechwild/s40nc/board.yml b/app/boards/mechwild/s40nc/board.yml
+index 61700618..b7bd4581 100644
+--- a/app/boards/mechwild/s40nc/board.yml
++++ b/app/boards/mechwild/s40nc/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: s40nc
++  full_name: Shorty 40 No-Cordy
+   vendor: mechwild
+   socs:
+     - name: nrf52840
+diff --git a/app/boards/moergo/glove80/board.yml b/app/boards/moergo/glove80/board.yml
+index fcbd7cf5..8208cf7b 100644
+--- a/app/boards/moergo/glove80/board.yml
++++ b/app/boards/moergo/glove80/board.yml
+@@ -1,9 +1,11 @@
+ boards:
+   - name: glove80_rh
++    full_name: Glove80 (Right)
+     vendor: moergo
+     socs:
+       - name: nrf52840
+   - name: glove80_lh
++    full_name: Glove80 (Left)
+     vendor: moergo
+     socs:
+       - name: nrf52840
+diff --git a/app/boards/nicekeyboards/nice60/board.yml b/app/boards/nicekeyboards/nice60/board.yml
+index e945cbf0..03a814f0 100644
+--- a/app/boards/nicekeyboards/nice60/board.yml
++++ b/app/boards/nicekeyboards/nice60/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: nice60
++  full_name: nice!60
+   vendor: nicekeyboards
+   socs:
+     - name: nrf52840
+diff --git a/app/boards/olkb/planck/board.yml b/app/boards/olkb/planck/board.yml
+index dd30d7cf..b0002939 100644
+--- a/app/boards/olkb/planck/board.yml
++++ b/app/boards/olkb/planck/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: planck
++  full_name: Planck
+   vendor: olkb
+   socs:
+     - name: stm32f303xc
+diff --git a/app/boards/olkb/preonic/board.yml b/app/boards/olkb/preonic/board.yml
+index 95992c3e..1a358731 100644
+--- a/app/boards/olkb/preonic/board.yml
++++ b/app/boards/olkb/preonic/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: preonic
++  full_name: Preonic
+   vendor: olkb
+   socs:
+     - name: stm32f303xc
+diff --git a/app/boards/pierrechevalier83/ferris/board.yml b/app/boards/pierrechevalier83/ferris/board.yml
+index 6fb3af39..7cd7e183 100644
+--- a/app/boards/pierrechevalier83/ferris/board.yml
++++ b/app/boards/pierrechevalier83/ferris/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: ferris
++  full_name: Ferris
+   vendor: pierrechevalier83
+   socs:
+     - name: stm32f072xb
+diff --git a/app/boards/polarityworks/bt60/board.yml b/app/boards/polarityworks/bt60/board.yml
+index 2f9a8b80..e2cc162d 100644
+--- a/app/boards/polarityworks/bt60/board.yml
++++ b/app/boards/polarityworks/bt60/board.yml
+@@ -1,11 +1,13 @@
+ boards:
+   - name: bt60_hs
++    full_name: BT60 (Hotswap)
+     vendor: polarityworks
+     socs:
+       - name: nrf52840
+         variants:
+           - name: zmk
+   - name: bt60
++    full_name: BT60
+     vendor: polarityworks
+     socs:
+       - name: nrf52840
+diff --git a/app/boards/polarityworks/bt65/board.yml b/app/boards/polarityworks/bt65/board.yml
+index 7392a405..1662a751 100644
+--- a/app/boards/polarityworks/bt65/board.yml
++++ b/app/boards/polarityworks/bt65/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: bt65
++  full_name: BT65
+   vendor: polarityworks
+   socs:
+     - name: nrf52840
+diff --git a/app/boards/polarityworks/bt75/board.yml b/app/boards/polarityworks/bt75/board.yml
+index 5a8057c8..b5b3713f 100644
+--- a/app/boards/polarityworks/bt75/board.yml
++++ b/app/boards/polarityworks/bt75/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: bt75
++  full_name: BT75
+   vendor: polarityworks
+   socs:
+     - name: nrf52840
+diff --git a/app/boards/seeed/xiao_ble/xiao_ble_zmk.dts b/app/boards/seeed/xiao_ble/xiao_ble_zmk.dts
+index b01c544e..3e3699b2 100644
+--- a/app/boards/seeed/xiao_ble/xiao_ble_zmk.dts
++++ b/app/boards/seeed/xiao_ble/xiao_ble_zmk.dts
+@@ -10,6 +10,19 @@
+ /* Add an sd_partition label for compatibility with the nosd snippet */
+ sd_partition: &reserved_partition_0 { };
+ 
++/* ZMK sets up USB and its logging itself, so the board's own USB serial port goes */
++/ {
++    chosen {
++        /delete-property/ zephyr,console;
++        /delete-property/ zephyr,shell-uart;
++        /delete-property/ zephyr,uart-mcumgr;
++        /delete-property/ zephyr,bt-mon-uart;
++        /delete-property/ zephyr,bt-c2h-uart;
++    };
++};
++
++/delete-node/ &board_cdc_acm_uart;
++
+ / {
+     chosen {
+         zmk,battery = &vbatt;
+diff --git a/app/boards/seeed/xiao_ble/xiao_ble_zmk_defconfig b/app/boards/seeed/xiao_ble/xiao_ble_zmk_defconfig
+index fd85e275..252c3fa0 100644
+--- a/app/boards/seeed/xiao_ble/xiao_ble_zmk_defconfig
++++ b/app/boards/seeed/xiao_ble/xiao_ble_zmk_defconfig
+@@ -1,4 +1,7 @@
+ 
++# ZMK sets up USB itself
++CONFIG_BOARD_SERIAL_BACKEND_CDC_ACM=n
++
+ # Enable MPU
+ CONFIG_ARM_MPU=y
+ 
+diff --git a/app/boards/shields/settings_reset/settings_reset.overlay b/app/boards/shields/settings_reset/settings_reset.overlay
+index 8e129562..e6776977 100644
+--- a/app/boards/shields/settings_reset/settings_reset.overlay
++++ b/app/boards/shields/settings_reset/settings_reset.overlay
+@@ -8,16 +8,15 @@
+ 
+ / {
+     chosen {
+-        zmk,kscan = &settings_reset_kscan;
++        zmk,matrix-transform = &settings_reset_transform;
+     };
+ 
+-    settings_reset_kscan: settings_reset_kscan {
+-        compatible = "zmk,kscan-mock";
++    /* One key that nothing presses: the keymap can't be empty */
++    settings_reset_transform: settings_reset_transform {
++        compatible = "zmk,matrix-transform";
+         columns = <1>;
+-        rows = <0>;
+-
+-        events = <>;
++        rows = <1>;
++        map = <RC(0,0)>;
+     };
+-
+ };
+ 
+diff --git a/app/include/drivers/behavior.h b/app/include/drivers/behavior.h
+index 56c26a01..86727947 100644
+--- a/app/include/drivers/behavior.h
++++ b/app/include/drivers/behavior.h
+@@ -445,4 +445,4 @@ z_impl_behavior_sensor_keymap_binding_process(struct zmk_behavior_binding *bindi
+  * @}
+  */
+ 
+-#include <syscalls/behavior.h>
++#include <zephyr/syscalls/behavior.h>
+diff --git a/app/include/drivers/ext_power.h b/app/include/drivers/ext_power.h
+index 287679e1..76bb8254 100644
+--- a/app/include/drivers/ext_power.h
++++ b/app/include/drivers/ext_power.h
+@@ -101,4 +101,4 @@ static inline int z_impl_ext_power_get(const struct device *dev) {
+  * @}
+  */
+ 
+-#include <syscalls/ext_power.h>
++#include <zephyr/syscalls/ext_power.h>
+diff --git a/app/include/drivers/input_processor.h b/app/include/drivers/input_processor.h
+index fac4459b..acb2070a 100644
+--- a/app/include/drivers/input_processor.h
++++ b/app/include/drivers/input_processor.h
+@@ -68,4 +68,4 @@ static inline int z_impl_zmk_input_processor_handle_event(const struct device *d
+     return api->handle_event(dev, event, param1, param2, state);
+ }
+ 
+-#include <syscalls/input_processor.h>
++#include <zephyr/syscalls/input_processor.h>
+diff --git a/app/include/dt-bindings/zmk/hid_usage.h b/app/include/dt-bindings/zmk/hid_usage.h
+index 8c0e9470..4df3ad1f 100644
+--- a/app/include/dt-bindings/zmk/hid_usage.h
++++ b/app/include/dt-bindings/zmk/hid_usage.h
+@@ -1511,6 +1511,7 @@
+ #define HID_USAGE_AUXDISP_REQUEST_REPORT (0xFF)               // DV
+ 
+ /* Page 0x20: Sensors */
++#if 0 // Zephyr's hid.h has its own
+ #define HID_USAGE_SENSORS_UNDEFINED (0x00)
+ #define HID_USAGE_SENSORS_SENSOR (0x01)                                                // CA, CP
+ #define HID_USAGE_SENSORS_BIOMETRIC (0x10)                                             // CA, CP
+@@ -2154,6 +2155,7 @@
+ #define HID_USAGE_SENSORS_MODIFIER_PERIOD_MAX (0xC000)                                 // US
+ #define HID_USAGE_SENSORS_MODIFIER_CHANGE_SENSITIVITY_PERCENT_OF_RANGE (0xD000)        // US
+ #define HID_USAGE_SENSORS_MODIFIER_CHANGE_SENSITIVITY_PERCENT_RELATIVE (0xE000)        // US
++#endif
+ 
+ /* Page 0x40: Medical Instrument */
+ #define HID_USAGE_MEDICAL_UNDEFINED (0x00)
+diff --git a/app/include/dt-bindings/zmk/hid_usage_pages.h b/app/include/dt-bindings/zmk/hid_usage_pages.h
+index 7fa54fd8..e08e4ace 100644
+--- a/app/include/dt-bindings/zmk/hid_usage_pages.h
++++ b/app/include/dt-bindings/zmk/hid_usage_pages.h
+@@ -34,7 +34,9 @@
+ #define HID_USAGE_PID (0x0F)            // PID
+ #define HID_USAGE_EHT (0x12)            // Eye and Head Trackers
+ #define HID_USAGE_AUXDISP (0x14)        // Auxiliary Display
++#if 0                                   // Zephyr's hid.h has its own
+ #define HID_USAGE_SENSORS (0x20)        // Sensors
++#endif
+ #define HID_USAGE_MEDICAL (0x40)        // Medical Instrument
+ #define HID_USAGE_BRAILLE (0x41)        // Braille Display
+ #define HID_USAGE_LIGHT (0x59)          // Lighting And Illumination
+diff --git a/app/include/zmk/hid.h b/app/include/zmk/hid.h
+index 962180e7..a0ab0b92 100644
+--- a/app/include/zmk/hid.h
++++ b/app/include/zmk/hid.h
+@@ -97,10 +97,6 @@
+ #define HID_PHYSICAL_MAX8(a) HID_ITEM(HID_ITEM_TAG_PHYSICAL_MAX, HID_ITEM_TYPE_GLOBAL, 1), a
+ #endif
+ 
+-#define HID_USAGE16(a, b) HID_ITEM(HID_ITEM_TAG_USAGE, HID_ITEM_TYPE_LOCAL, 2), a, b
+-
+-#define HID_USAGE16_SINGLE(a) HID_USAGE16((a & 0xFF), ((a >> 8) & 0xFF))
+-
+ static const uint8_t zmk_hid_report_desc[] = {
+     HID_USAGE_PAGE(HID_USAGE_GEN_DESKTOP),
+     HID_USAGE(HID_USAGE_GD_KEYBOARD),
+@@ -241,7 +237,7 @@ static const uint8_t zmk_hid_report_desc[] = {
+     HID_FEATURE(ZMK_HID_MAIN_VAL_DATA | ZMK_HID_MAIN_VAL_VAR | ZMK_HID_MAIN_VAL_ABS),
+ #endif // IS_ENABLED(CONFIG_ZMK_POINTING_SMOOTH_SCROLLING)
+     HID_USAGE_PAGE(HID_USAGE_CONSUMER),
+-    HID_USAGE16_SINGLE(HID_USAGE_CONSUMER_AC_PAN),
++    HID_USAGE16(HID_USAGE_CONSUMER_AC_PAN),
+     HID_LOGICAL_MIN16(0x00, 0x80),
+     HID_LOGICAL_MAX16(0xFF, 0x7F),
+     HID_PHYSICAL_MIN8(0x00),
+diff --git a/app/include/zmk/physical_layouts.h b/app/include/zmk/physical_layouts.h
+index e28c194f..e668b05d 100644
+--- a/app/include/zmk/physical_layouts.h
++++ b/app/include/zmk/physical_layouts.h
+@@ -32,10 +32,7 @@ struct zmk_physical_layout {
+     const char *display_name;
+ 
+     zmk_matrix_transform_t matrix_transform;
+-    const struct device *kscan;
+-#if IS_ENABLED(CONFIG_INPUT)
+     const struct device *input;
+-#endif
+ 
+     const struct zmk_key_physical_attrs *keys;
+     size_t keys_len;
+diff --git a/app/module/boards/joric/nrfmicro/board.yml b/app/module/boards/joric/nrfmicro/board.yml
+index 1cfcc492..cce885c9 100644
+--- a/app/module/boards/joric/nrfmicro/board.yml
++++ b/app/module/boards/joric/nrfmicro/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: nrfmicro
++  full_name: nRFMicro
+   vendor: joric
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/jpconstantineau/bluemicro840/board.yml b/app/module/boards/jpconstantineau/bluemicro840/board.yml
+index 0a9ebdd5..f1550ca6 100644
+--- a/app/module/boards/jpconstantineau/bluemicro840/board.yml
++++ b/app/module/boards/jpconstantineau/bluemicro840/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: bluemicro840
++  full_name: BlueMicro840
+   vendor: jpconstantineau
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/keycapsss/puchi_ble/board.yml b/app/module/boards/keycapsss/puchi_ble/board.yml
+index d192a306..e5dbe073 100644
+--- a/app/module/boards/keycapsss/puchi_ble/board.yml
++++ b/app/module/boards/keycapsss/puchi_ble/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: puchi_ble
++  full_name: Puchi BLE
+   vendor: keycapsss
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/makerdiary/nrf52840_m2/board.yml b/app/module/boards/makerdiary/nrf52840_m2/board.yml
+index a1675e24..fccc64bb 100644
+--- a/app/module/boards/makerdiary/nrf52840_m2/board.yml
++++ b/app/module/boards/makerdiary/nrf52840_m2/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: nrf52840_m2
++  full_name: MakerDiary nrf52840 M.2
+   vendor: makerdiary
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/mechwild/pillbug/board.yml b/app/module/boards/mechwild/pillbug/board.yml
+index abd15044..cbbc311e 100644
+--- a/app/module/boards/mechwild/pillbug/board.yml
++++ b/app/module/boards/mechwild/pillbug/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: pillbug
++  full_name: Pillbug
+   vendor: mechwild
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/nicekeyboards/nice_nano/board.yml b/app/module/boards/nicekeyboards/nice_nano/board.yml
+index 89171957..ffb644b5 100644
+--- a/app/module/boards/nicekeyboards/nice_nano/board.yml
++++ b/app/module/boards/nicekeyboards/nice_nano/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: nice_nano
++  full_name: nice!nano
+   vendor: nicekeyboards
+   socs:
+     - name: nrf52840
+diff --git a/app/module/boards/qmk/proton_c/board.yml b/app/module/boards/qmk/proton_c/board.yml
+index 54ecb64b..70f0f53c 100644
+--- a/app/module/boards/qmk/proton_c/board.yml
++++ b/app/module/boards/qmk/proton_c/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: proton_c
++  full_name: Proton-C
+   vendor: qmk
+   socs:
+     - name: stm32f303xc
+diff --git a/app/module/boards/zhiayang/mikoto/board.yml b/app/module/boards/zhiayang/mikoto/board.yml
+index d1f71557..d7eb4cc5 100644
+--- a/app/module/boards/zhiayang/mikoto/board.yml
++++ b/app/module/boards/zhiayang/mikoto/board.yml
+@@ -1,5 +1,6 @@
+ board:
+   name: mikoto
++  full_name: Mikoto
+   vendor: zhiayang
+   revision:
+     format: major.minor.patch
+diff --git a/app/module/drivers/sensor/battery/battery_nrf_vddh.c b/app/module/drivers/sensor/battery/battery_nrf_vddh.c
+index 32c7c61e..0fb91e41 100644
+--- a/app/module/drivers/sensor/battery/battery_nrf_vddh.c
++++ b/app/module/drivers/sensor/battery/battery_nrf_vddh.c
+@@ -13,6 +13,7 @@
+ #include <zephyr/devicetree.h>
+ #include <zephyr/drivers/adc.h>
+ #include <zephyr/drivers/sensor.h>
++#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+ #include <zephyr/logging/log.h>
+ 
+ #include "battery_common.h"
+@@ -96,7 +97,7 @@ static int vddh_init(const struct device *dev) {
+         .gain = ADC_GAIN_1_2,
+         .reference = ADC_REF_INTERNAL,
+         .acquisition_time = ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40),
+-        .input_positive = SAADC_CH_PSELN_PSELN_VDDHDIV5,
++        .input_positive = NRF_SAADC_VDDHDIV5,
+     };
+ 
+     drv_data->as.resolution = 12;
+diff --git a/app/module/drivers/sensor/battery/battery_voltage_divider.c b/app/module/drivers/sensor/battery/battery_voltage_divider.c
+index 62a02e9c..17a2c4df 100644
+--- a/app/module/drivers/sensor/battery/battery_voltage_divider.c
++++ b/app/module/drivers/sensor/battery/battery_voltage_divider.c
+@@ -11,6 +11,7 @@
+ #include <zephyr/drivers/gpio.h>
+ #include <zephyr/drivers/adc.h>
+ #include <zephyr/drivers/sensor.h>
++#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+ #include <zephyr/logging/log.h>
+ 
+ #include "battery_common.h"
+@@ -143,7 +144,7 @@ static int bvd_init(const struct device *dev) {
+         .gain = ADC_GAIN_1_6,
+         .reference = ADC_REF_INTERNAL,
+         .acquisition_time = ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40),
+-        .input_positive = SAADC_CH_PSELP_PSELP_AnalogInput0 + drv_cfg->io_channel.channel,
++        .input_positive = NRF_SAADC_AIN0 + drv_cfg->io_channel.channel,
+     };
+ 
+     drv_data->as.resolution = 12;
+diff --git a/app/src/ble.c b/app/src/ble.c
+index 51b172b9..ab790d6f 100644
+--- a/app/src/ble.c
++++ b/app/src/ble.c
+@@ -56,8 +56,7 @@ enum advertising_type {
+ #define CURR_ADV(adv) (adv << 4)
+ 
+ #define ZMK_ADV_CONN_NAME                                                                          \
+-    BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONN | BT_LE_ADV_OPT_USE_NAME | BT_LE_ADV_OPT_FORCE_NAME_IN_AD,  \
+-                    BT_GAP_ADV_FAST_INT_MIN_2, BT_GAP_ADV_FAST_INT_MAX_2, NULL)
++    BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONN, BT_GAP_ADV_FAST_INT_MIN_2, BT_GAP_ADV_FAST_INT_MAX_2, NULL)
+ 
+ static struct zmk_ble_profile profiles[ZMK_BLE_PROFILE_COUNT];
+ static uint8_t active_profile;
+@@ -75,6 +74,8 @@ static struct bt_data zmk_ble_ad[] = {
+     BT_DATA_BYTES(BT_DATA_UUID16_SOME, BT_UUID_16_ENCODE(BT_UUID_HIDS_VAL), /* HID Service */
+                   BT_UUID_16_ENCODE(BT_UUID_BAS_VAL)                        /* Battery Service */
+                   ),
++    // Zephyr no longer adds the name itself. Set before advertising starts, as it can change.
++    {.type = BT_DATA_NAME_COMPLETE},
+ };
+ 
+ #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+@@ -167,6 +168,8 @@ bool zmk_ble_profile_is_connected(uint8_t index) {
+     advertising_status = ZMK_ADV_DIR;
+ 
+ #define CHECKED_OPEN_ADV()                                                                         \
++    zmk_ble_ad[ARRAY_SIZE(zmk_ble_ad) - 1].data = bt_get_name();                                   \
++    zmk_ble_ad[ARRAY_SIZE(zmk_ble_ad) - 1].data_len = strlen(bt_get_name());                       \
+     err = bt_le_adv_start(ZMK_ADV_CONN_NAME, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);         \
+     if (err) {                                                                                     \
+         LOG_ERR("Advertising failed to start (err %d)", err);                                      \
+diff --git a/app/src/physical_layouts.c b/app/src/physical_layouts.c
+index ba21ae31..48d544e5 100644
+--- a/app/src/physical_layouts.c
++++ b/app/src/physical_layouts.c
+@@ -8,7 +8,6 @@
+ #include <zephyr/device.h>
+ #include <zephyr/pm/device.h>
+ #include <zephyr/pm/device_runtime.h>
+-#include <zephyr/drivers/kscan.h>
+ #include <zephyr/input/input.h>
+ 
+ #if IS_ENABLED(CONFIG_SETTINGS)
+@@ -82,12 +81,7 @@ BUILD_ASSERT(
+         .keys = _CONCAT(_zmk_physical_layout_keys_, n),                                            \
+         .keys_len = DT_INST_PROP_LEN_OR(n, keys, 0),                                               \
+         COND_CODE_1(UTIL_AND(MATRIX_INPUT_SUPPORT, DT_INST_PROP_LEN(n, input)),                    \
+-                    (.input = INPUT_FOR_INST(n)), ())                                              \
+-            COND_CODE_1(UTIL_OR(DT_HAS_CHOSEN(zmk_kscan), DT_INST_PROP_LEN(n, kscan)),             \
+-                        (.kscan = DEVICE_DT_GET(COND_CODE_1(DT_INST_PROP_LEN(n, kscan),            \
+-                                                            (DT_INST_PHANDLE(n, kscan)),           \
+-                                                            (DT_CHOSEN(zmk_kscan))))),             \
+-                        ())};                                                                      \
++                    (.input = INPUT_FOR_INST(n)), ())};                                            \
+     COND_CODE_1(                                                                                   \
+         UTIL_AND(MATRIX_INPUT_SUPPORT, DT_INST_PROP_LEN(n, input)),                                \
+         (INPUT_CALLBACK_DEFINE(INPUT_FOR_INST(n), zmk_physical_layout_input_event_cb,              \
+@@ -154,17 +148,17 @@ ZMK_MATRIX_TRANSFORM_EXTERN(DT_CHOSEN(zmk_matrix_transform));
+ static const struct zmk_physical_layout _CONCAT(_zmk_physical_layout_, chosen) = {
+     .display_name = "Default",
+     .matrix_transform = ZMK_MATRIX_TRANSFORM_T_FOR_NODE(DT_CHOSEN(zmk_matrix_transform)),
+-    COND_CODE_1(DT_HAS_CHOSEN(zmk_kscan), (.kscan = DEVICE_DT_GET(DT_CHOSEN(zmk_kscan)), ), ())};
++};
+ 
+ static const struct zmk_physical_layout *const layouts[] = {
+     &_CONCAT(_zmk_physical_layout_, chosen)};
+ 
+-#elif UTIL_OR(DT_HAS_CHOSEN(zmk_kscan), DT_HAS_CHOSEN(zmk_matrix_input))
++#elif DT_HAS_CHOSEN(zmk_matrix_input)
+ 
+ #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+ 
+ #warning                                                                                           \
+-    "Ignoring the physical layouts and using the chosen kscan/matrix-input with a synthetic transform. Consider setting a chosen physical layout instead."
++    "Ignoring the physical layouts and using the chosen matrix-input with a synthetic transform. Consider setting a chosen physical layout instead."
+ 
+ #endif
+ 
+@@ -172,18 +166,12 @@ ZMK_MATRIX_TRANSFORM_DEFAULT_EXTERN();
+ static const struct zmk_physical_layout _CONCAT(_zmk_physical_layout_, chosen) = {
+     .display_name = "Default",
+     .matrix_transform = &zmk_matrix_transform_default,
+-#if DT_HAS_CHOSEN(zmk_matrix_input)
+     .input = DEVICE_DT_GET(DT_CHOSEN(zmk_matrix_input)),
+-#elif DT_HAS_CHOSEN(zmk_kscan)
+-    .kscan = DEVICE_DT_GET(DT_CHOSEN(zmk_kscan)),
+-#endif
+ };
+ 
+-#if DT_HAS_CHOSEN(zmk_matrix_input)
+ INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_CHOSEN(zmk_matrix_input)),
+                       zmk_physical_layout_input_event_cb,
+                       (void *)&(_CONCAT(_zmk_physical_layout_, chosen)));
+-#endif
+ 
+ static const struct zmk_physical_layout *const layouts[] = {
+     &_CONCAT(_zmk_physical_layout_, chosen)};
+@@ -263,21 +251,6 @@ static void zmk_physical_layout_input_event_cb(struct input_event *evt, void *us
+ 
+ #endif
+ 
+-static void zmk_physical_layout_kscan_callback(const struct device *dev, uint32_t row,
+-                                               uint32_t column, bool pressed) {
+-    if (dev != active->kscan) {
+-        return;
+-    }
+-
+-    struct zmk_kscan_event ev = {
+-        .row = row,
+-        .column = column,
+-        .state = (pressed ? ZMK_KSCAN_EVENT_STATE_PRESSED : ZMK_KSCAN_EVENT_STATE_RELEASED)};
+-
+-    k_msgq_put(&physical_layouts_kscan_msgq, &ev, K_NO_WAIT);
+-    k_work_submit(&msg_processor.work);
+-}
+-
+ static void zmk_physical_layouts_kscan_process_msgq(struct k_work *item) {
+     struct zmk_kscan_event ev;
+ 
+@@ -341,12 +314,11 @@ int zmk_physical_layouts_select_layout(const struct zmk_physical_layout *dest_la
+     }
+ 
+     if (active) {
+-        if (active->kscan) {
+-            kscan_disable_callback(active->kscan);
++        if (active->input) {
+ #if IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)
+-            pm_device_runtime_put(active->kscan);
++            pm_device_runtime_put(active->input);
+ #elif IS_ENABLED(CONFIG_PM_DEVICE)
+-            pm_device_action_run(active->kscan, PM_DEVICE_ACTION_SUSPEND);
++            pm_device_action_run(active->input, PM_DEVICE_ACTION_SUSPEND);
+ #endif
+         }
+     }
+@@ -362,18 +334,16 @@ int zmk_physical_layouts_select_layout(const struct zmk_physical_layout *dest_la
+ 
+     active = dest_layout;
+ 
+-    if (active->kscan) {
++    if (active->input) {
+ #if IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)
+-        int err = pm_device_runtime_get(active->kscan);
++        int err = pm_device_runtime_get(active->input);
+         if (err < 0) {
+-            LOG_WRN("PM runtime get of kscan device to enable it %d", err);
++            LOG_WRN("PM runtime get of input device to enable it %d", err);
+             return err;
+         }
+ #elif IS_ENABLED(CONFIG_PM_DEVICE)
+-        pm_device_action_run(active->kscan, PM_DEVICE_ACTION_RESUME);
++        pm_device_action_run(active->input, PM_DEVICE_ACTION_RESUME);
+ #endif
+-        kscan_config(active->kscan, zmk_physical_layout_kscan_callback);
+-        kscan_enable_callback(active->kscan);
+     }
+ 
+     return 0;
+@@ -555,9 +525,9 @@ static int zmk_physical_layouts_init(void) {
+ #if IS_ENABLED(CONFIG_PM_DEVICE)
+     for (int l = 0; l < ARRAY_SIZE(layouts); l++) {
+         const struct zmk_physical_layout *pl = layouts[l];
+-        if (pl->kscan && pm_device_wakeup_is_capable(pl->kscan) &&
+-            !pm_device_wakeup_enable(pl->kscan, true)) {
+-            LOG_WRN("Failed to wakeup enable %s", pl->kscan->name);
++        if (pl->input && pm_device_wakeup_is_capable(pl->input) &&
++            !pm_device_wakeup_enable(pl->input, true)) {
++            LOG_WRN("Failed to wakeup enable %s", pl->input->name);
+         }
+     }
+ #endif // IS_ENABLED(CONFIG_PM_DEVICE)
+diff --git a/app/src/split/bluetooth/Kconfig b/app/src/split/bluetooth/Kconfig
+index 9bef7bfb..07ac7061 100644
+--- a/app/src/split/bluetooth/Kconfig
++++ b/app/src/split/bluetooth/Kconfig
+@@ -56,7 +56,7 @@ config ZMK_SPLIT_BLE_CENTRAL_POSITION_QUEUE_SIZE
+ 
+ config ZMK_SPLIT_BLE_CENTRAL_SPLIT_RUN_STACK_SIZE
+     int "BLE split central write thread stack size"
+-    default 512
++    default 1024
+ 
+ config ZMK_SPLIT_BLE_CENTRAL_SPLIT_RUN_QUEUE_SIZE
+     int "Max number of behavior run events to queue to send to the peripheral(s)"
+@@ -80,7 +80,7 @@ if !ZMK_SPLIT_ROLE_CENTRAL
+ 
+ config ZMK_SPLIT_BLE_PERIPHERAL_STACK_SIZE
+     int "BLE split peripheral notify thread stack size"
+-    default 756
++    default 1024
+ 
+ config ZMK_SPLIT_BLE_PERIPHERAL_PRIORITY
+     int "BLE split peripheral notify thread priority"
+diff --git a/app/src/studio/Kconfig b/app/src/studio/Kconfig
+index 1f4da6d3..3a4a9724 100644
+--- a/app/src/studio/Kconfig
++++ b/app/src/studio/Kconfig
+@@ -81,9 +81,6 @@ config ZMK_STUDIO_TRANSPORT_BLE
+     default y
+ 
+ 
+-config BT_CONN_TX_MAX
+-    default 64 if ZMK_STUDIO_TRANSPORT_BLE
+-
+ if ZMK_STUDIO_TRANSPORT_BLE
+ 
+ config ZMK_STUDIO_TRANSPORT_BLE_PREF_LATENCY

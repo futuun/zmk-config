@@ -1,0 +1,36 @@
+# Applied to the workspace by "west patch apply" (build.sh runs it). They are
+# commits, so "west update" removes them again. After editing a patch, update
+# its checksum here, then run "west update".
+patches:
+  # From ZMK's own copy of Zephyr: how ZMK finds the keymap
+  - path: zephyr/post-boards-shields.patch
+    sha256sum: 0c2585f4affd8ba86c59cbb46d0d6289ea9dbd02edd0971ae38034cf71ace876
+    module: zephyr
+    author: Peter Johanson
+    email: peter@peterjohanson.com
+    date: 2025-06-04
+    apply-command: git am --no-gpg-sign --quiet
+  # From ZMK's own copy of Zephyr: a check that can't see ZMK's headers
+  - path: zephyr/binding-header-check.patch
+    sha256sum: e645ee1b865f72e694dcc54e047eba8f71922124da3524db52a93e0df3873575
+    module: zephyr
+    author: Peter Johanson
+    email: peter@peterjohanson.com
+    date: 2025-04-01
+    apply-command: git am --no-gpg-sign --quiet
+  # From ZMK's own copy of Zephyr: powering off writes past an empty table without it
+  - path: zephyr/pm-device-slots.patch
+    sha256sum: 88a547fde1cfba4090212648186dfe7cd006ce30727e3728ded87f1298c28481
+    module: zephyr
+    author: Peter Johanson
+    email: peter@peterjohanson.com
+    date: 2026-06-24
+    apply-command: git am --no-gpg-sign --quiet
+  # Drop it once ZMK moves to Zephyr 4.5 itself
+  - path: zmk/zephyr-4.5.patch
+    sha256sum: acad3e43ca10b84a432f1c4f00d550c760d6ef6a6299a7ce849e32af37b3a0eb
+    module: zmk
+    author: Claude
+    email: noreply@anthropic.com
+    date: 2026-12-22
+    apply-command: git am --no-gpg-sign --quiet

@@ -5,6 +5,7 @@
 #   ./build.sh debug    both halves with USB logging, and every 10 s the key
 #                       readings, calibration and scan timing, and every
 #                       100 ms the depth of pressed keys, as *_debug.uf2.
+#                       Once a minute also how full each thread's stack got.
 #                       Read them with: tio /dev/tty.usbmodem*
 #   ./build.sh sweep    like debug, but twice a second every key's average
 #                       reading and depth, and rest frozen: for measuring a
@@ -15,7 +16,8 @@
 #                       Unlike settings_reset they keep the keymap, so the
 #                       bootloader keys still work with the case closed.
 #
-# Requires: west (uv tool), ninja (uv tool), Zephyr SDK (~/zephyr-sdk-*)
+# Requires: west with jsonschema (uv tool), ninja (uv tool), Zephyr SDK 1.0
+# (~/zephyr-sdk-*)
 # Workspace must be initialized first: west init -l config && west update
 set -euo pipefail
 
@@ -43,6 +45,10 @@ case "${1-}" in
         EXTRA_CONFIG=(
             -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
             -DCONFIG_KSCAN_HALL_MATRIX_DEPTH_LOG_MS=100
+            -DCONFIG_THREAD_ANALYZER=y
+            -DCONFIG_THREAD_ANALYZER_AUTO=y
+            -DCONFIG_THREAD_NAME=y
+            -DCONFIG_LOG_PROCESS_THREAD_STACK_SIZE=1024
             -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
@@ -53,6 +59,7 @@ case "${1-}" in
         EXTRA_CONFIG=(
             -DCONFIG_KSCAN_HALL_MATRIX_RAW_DUMP_MS=10000
             -DCONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS=500
+            -DCONFIG_LOG_PROCESS_THREAD_STACK_SIZE=1024
             -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
@@ -69,6 +76,9 @@ case "${1-}" in
 esac
 
 mkdir -p "$OUT"
+
+# What Zephyr 4.5 needs, see config/zephyr/patches.yml. Skips what is in already
+west -q patch apply
 
 # Always build clean, incremental builds can keep stale Kconfig state
 for shield in "${TARGETS[@]}"; do

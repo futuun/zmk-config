@@ -19,7 +19,6 @@
 
 / {
     chosen {
-        zmk,kscan = &kscan0;
         zmk,physical-layout = &physical_layout0;
         zmk,battery = &battery;
     };
@@ -64,6 +63,7 @@
         compatible = "zmk,physical-layout";
         display-name = "Default";
         transform = <&default_transform>;
+        input = <&kscan0>;
 
         keys  //                     w   h     x    y       r   rx   ry
             = <&key_physical_attrs 100 100     0  100       0    0    0>  //  0 L K1  COL1 ROW1
