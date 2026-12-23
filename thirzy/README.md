@@ -7,8 +7,9 @@ Keymap and preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
 `thirzy_right.conf`). How the boards are wired, and why:
 `notes/zmk-firmware-brief.md` in the keyboard repo.
 
-The right half is the split central and pairs with the Mac as "Thirzy". The
-keymap and the mouse run there; the left half is a peripheral.
+The right half is the split central and pairs with the Mac as "Thirzy"
+("Thirzy 54" with nRF54 XIAOs). The keymap and the mouse run there; the left
+half is a peripheral.
 
 ## Build and flash
 
@@ -16,8 +17,8 @@ keymap and the mouse run there; the left half is a peripheral.
 ./build.sh                      # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
 ./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, wipe)
 ./flash.sh left                 # or right, reset; or e.g. left debug
-./build.sh nrf54 debug          # the right half on a XIAO nRF54LM20A, see PLAN-nRF54.md
-./flash.sh nrf54 debug
+./build.sh nrf54                # the keyboard with nRF54 XIAOs, see PLAN-nRF54.md; or e.g. nrf54 debug
+./flash.sh nrf54 left           # or right; or e.g. nrf54 left debug
 thirzy/tests/hall_keys/run.sh   # key logic against simulated switches, on the Mac
 ```
 
@@ -135,7 +136,7 @@ field.
 Save a log with `tio -L --log-file left.log /dev/tty.usbmodem…`, then
 `thirzy/tools/hall_log.py left.log` turns it into a table per key and a list
 of events; `--compare a.log b.log` puts two side by side. For an nRF54 log add
-`--half right --zero 2510`.
+`--zero 2517`, and `--half left` or `right`.
 
 Brief §10 items still open:
 
@@ -286,5 +287,5 @@ Not verified with a build or test yet.
 ## Not done yet
 
 - Rapid trigger; per-key actuation beyond the mouse keys.
-- The nRF54LM20A XIAO: only the right half, on its own, no split yet
-  (PLAN-nRF54.md).
+- The keyboard with nRF54LM20A XIAOs works as a split, but isn't in daily use
+  yet (PLAN-nRF54.md).

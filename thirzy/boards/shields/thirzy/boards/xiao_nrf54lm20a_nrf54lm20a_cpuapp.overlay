@@ -52,8 +52,8 @@
 &kscan0 {
     // D0 (P1.00), D1 (P1.31), D2 (P1.30)
     row-inputs = <NRF_SAADC_AIN0 NRF_SAADC_AIN1 NRF_SAADC_AIN2>;
-    // What the right half's positions without a switch read
-    zero-field = <2510>;
+    // Positions without a switch read 2492 to 2519 on the right half, 2508 to 2541 on the left
+    zero-field = <2517>;
     // Full scale is 2.7 V here, not the sensors' 3.3 V: 1.22 times the nRF52's counts
     range-min = <550>;
     range-max = <1467>;

@@ -229,7 +229,7 @@ def main():
     parser.add_argument("--compare", action="store_true", help="compare the last tables of two logs")
     parser.add_argument("--half", choices=NAMES, help="default: right if the log has USB HID lines")
     parser.add_argument("--zero", type=int, default=ZERO_FIELD,
-                        help="the board's zero-field (2510 on the nRF54, default %(default)s)")
+                        help="the board's zero-field (2517 on the nRF54, default %(default)s)")
     args = parser.parse_args()
     ZERO_FIELD = args.zero
 

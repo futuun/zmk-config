@@ -16,9 +16,9 @@
 #                       Unlike settings_reset they keep the keymap, so the
 #                       bootloader keys still work with the case closed.
 #   ./build.sh nrf54 [debug|sweep|wipe]
-#                       the same for the right half on a XIAO nRF54LM20A.
-#                       Flash with ./flash.sh nrf54; its log comes over the
-#                       USB port too, at 115200 baud
+#                       the same for the keyboard with XIAO nRF54LM20As.
+#                       Flash with ./flash.sh nrf54; its logs come over the
+#                       USB ports too, at 115200 baud
 #
 # Requires: west with jsonschema (uv tool), ninja (uv tool), Zephyr SDK 1.0
 # (~/zephyr-sdk-*)
@@ -87,7 +87,7 @@ esac
 
 if [[ -n $NRF54 ]]; then
     BOARD=xiao_nrf54lm20a/nrf54lm20a/cpuapp
-    TARGETS=(thirzy_right)
+    TARGETS=(thirzy_left thirzy_right)
     SUFFIX=_nrf54$SUFFIX
     # Logs go to the serial port, so they need no USB snippet
     if [[ ${#SNIPPETS[@]} -gt 0 ]]; then

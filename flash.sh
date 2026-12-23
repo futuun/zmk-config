@@ -5,7 +5,8 @@
 #   ./flash.sh left|right [debug|sweep|wipe]   firmware/thirzy_<half>[_debug|_sweep|_wipe].uf2
 #   ./flash.sh reset                     firmware/settings_reset.uf2
 #   ./flash.sh path/to/file.uf2
-#   ./flash.sh nrf54 [debug|sweep|wipe]  build/thirzy_right_nrf54[_...], through
+#   ./flash.sh nrf54 left|right [debug|sweep|wipe]
+#                                        build/thirzy_<half>_nrf54[_...], through
 #                                        the XIAO's on-board debugger
 #
 # Avoids Finder's spurious "error code -36": the bootloader reboots the
@@ -17,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 usage() {
-    echo "usage: $0 left|right|nrf54 [debug|sweep|wipe] | reset | file.uf2" >&2
+    echo "usage: $0 [nrf54] left|right [debug|sweep|wipe] | reset | file.uf2" >&2
     exit 1
 }
 
@@ -30,15 +31,24 @@ case "${1-}" in
         esac
         ;;
     nrf54)
+        # Each half's own XIAO, so this also works with both plugged in. For
+        # other XIAOs: the serial number is in the port's name, before the
+        # last digit (ls /dev/cu.usbmodem*)
         case "${2-}" in
-            "") BUILD=build/thirzy_right_nrf54 ;;
-            debug | sweep | wipe) BUILD=build/thirzy_right_nrf54_$2 ;;
+            left) SERIAL=94BA57C4 ;;
+            right) SERIAL=D0680168 ;;
+            *) usage ;;
+        esac
+        case "${3-}" in
+            "") BUILD=build/thirzy_$2_nrf54 ;;
+            debug | sweep | wipe) BUILD=build/thirzy_$2_nrf54_$3 ;;
             *) usage ;;
         esac
         [[ -d $BUILD ]] || { echo "$BUILD not found -- run ./build.sh nrf54 first" >&2; exit 1; }
         # Without --erase: a fully erased chip can fail to take the next flash
         # (Seeed-Studio/platform-seeedboards#69). The wipe build clears settings
-        exec west flash --no-rebuild -d "$BUILD" --verify
+        exec west flash --no-rebuild -d "$BUILD" --verify \
+            --cmd-pre-init "adapter serial $SERIAL"
         ;;
     reset) UF2=firmware/settings_reset.uf2 ;;
     *.uf2) UF2=$1 ;;
