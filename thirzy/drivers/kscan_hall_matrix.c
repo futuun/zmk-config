@@ -10,7 +10,7 @@
  *
  * A scan enables a column, waits for its sensors to settle, samples every
  * row in one SAADC scan and turns the column off again. The driver programs
- * the SAADC itself, and nothing else uses it. TIMER2 times each settle and
+ * the SAADC itself, and nothing else uses it. SCAN_TIMER times each settle and
  * starts the SAADC through a PPI channel, and the SAADC's interrupt moves on
  * to the next column, so the CPU is free during a scan. The system timer's
  * interrupt starts a scan every period: the active one while keys are in
@@ -117,8 +117,12 @@ BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
 /* How long a caller waits for the scan thread to read an input */
 #define INPUT_WAIT_MS 200
 
-/* Times the settle; the Bluetooth controller uses TIMER0 and TIMER1 */
+/* Times the settle; the Bluetooth controller uses TIMER0 and TIMER1, or TIMER10 on the nRF54L */
+#if defined(CONFIG_SOC_SERIES_NRF54L)
+#define SCAN_TIMER NRF_TIMER20
+#else
 #define SCAN_TIMER NRF_TIMER2
+#endif
 /* A whole scan takes well under this */
 #define SCAN_TIMEOUT_MS 10
 
@@ -293,21 +297,45 @@ static bool saadc_wait(nrf_saadc_event_t event, uint32_t timeout_us) {
 }
 
 /*
- * Resets and calibrates the SAADC, then sets up one channel per row.
- * Reference VDD/4 with gain 1/4 makes full scale VDD, which also feeds the
- * sensors: readings are ratiometric, and zero field reads 2048.
- * Oversampling in a scan needs every channel to burst through its samples.
- *
- * Calibration can leave samples behind that the next START writes first.
- * Without a STOP, every reading after that lands on the next key for good.
- * So, as in nrfx, a scratch buffer takes them and a STOP drops the rest.
- * Stopping or disabling the SAADC with several channels on leaves ~0.4 mA
- * flowing (nRF52840 errata 241 and 276), so this all happens before any
- * channel is set up, and the scan never stops it. The reset first is those
- * errata's workaround, and clears whatever a failed scan left.
+ * How the SAADC reads a row. Oversampling in a scan needs every channel to
+ * burst through its samples (one setting for all of them on the nRF54L).
  */
-static int saadc_init(void) {
+static const nrf_saadc_channel_config_t row_channel = {
+#if defined(CONFIG_SOC_SERIES_NRF54L)
+    /* No VDD reference: the internal 0.9 V with gain 1/3 makes full scale 2.7 V */
+    .gain = NRF_SAADC_GAIN1_3,
+    .reference = NRF_SAADC_REFERENCE_INTERNAL,
+    .acq_time = 2000 / 125 - 1, /* 2 us */
+    .conv_time = 2000 / 250 - 1, /* 2 us, the longest */
+#else
+    /* VDD/4 with gain 1/4 makes full scale VDD, which feeds the sensors too: ratiometric */
+    .gain = NRF_SAADC_GAIN1_4,
+    .reference = NRF_SAADC_REFERENCE_VDD4,
+    .acq_time = NRF_SAADC_ACQTIME_3US,
+    .burst = OVERSAMPLE > 1 ? NRF_SAADC_BURST_ENABLED : NRF_SAADC_BURST_DISABLED,
+#endif
+    .mode = NRF_SAADC_MODE_SINGLE_ENDED,
+};
+
+/* Off, with no channel set up and nothing left of a failed scan */
+static void saadc_reset(void) {
+#if defined(CONFIG_SOC_SERIES_NRF54L)
+    if (nrf_saadc_enable_check(NRF_SAADC)) {
+        nrf_saadc_event_clear(NRF_SAADC, NRF_SAADC_EVENT_STOPPED);
+        nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_STOP);
+        saadc_wait(NRF_SAADC_EVENT_STOPPED, TASK_TIMEOUT_US);
+    }
+    /* Twice: nRF54L erratum 101 */
     nrf_saadc_disable(NRF_SAADC);
+    nrf_saadc_disable(NRF_SAADC);
+    nrf_saadc_int_disable(NRF_SAADC, NRF_SAADC_INT_END);
+    for (int r = 0; r < ROWS; r++) {
+        nrf_saadc_channel_input_set(NRF_SAADC, r, NRF_SAADC_INPUT_DISABLED,
+                                    NRF_SAADC_INPUT_DISABLED);
+    }
+#else
+    nrf_saadc_disable(NRF_SAADC);
+    /* Workaround for nRF52840 errata 241 and 276, see saadc_init() */
     uint32_t keep0 = *(volatile uint32_t *)0x40007640ul;
     uint32_t keep1 = *(volatile uint32_t *)0x40007644ul;
     uint32_t keep2 = *(volatile uint32_t *)0x40007648ul;
@@ -317,6 +345,21 @@ static int saadc_init(void) {
     *(volatile uint32_t *)0x40007640ul = keep0;
     *(volatile uint32_t *)0x40007644ul = keep1;
     *(volatile uint32_t *)0x40007648ul = keep2;
+#endif
+}
+
+/*
+ * Resets and calibrates the SAADC, then sets up one channel per row.
+ *
+ * Calibration can leave samples behind that the next START writes first.
+ * Without a STOP, every reading after that lands on the next key for good.
+ * So, as in nrfx, a scratch buffer takes them and a STOP drops the rest.
+ * Stopping or disabling the SAADC with several channels on leaves ~0.4 mA
+ * flowing (nRF52840 errata 241 and 276), so this all happens before any
+ * channel is set up, and the scan never stops it.
+ */
+static int saadc_init(void) {
+    saadc_reset();
 
     nrf_saadc_resolution_set(NRF_SAADC, NRF_SAADC_RESOLUTION_12BIT);
     nrf_saadc_enable(NRF_SAADC);
@@ -339,19 +382,13 @@ static int saadc_init(void) {
         return -ETIMEDOUT;
     }
 
-    const nrf_saadc_channel_config_t channel = {
-        .resistor_p = NRF_SAADC_RESISTOR_DISABLED,
-        .resistor_n = NRF_SAADC_RESISTOR_DISABLED,
-        .gain = NRF_SAADC_GAIN1_4,
-        .reference = NRF_SAADC_REFERENCE_VDD4,
-        .acq_time = NRF_SAADC_ACQTIME_3US,
-        .mode = NRF_SAADC_MODE_SINGLE_ENDED,
-        .burst = OVERSAMPLE > 1 ? NRF_SAADC_BURST_ENABLED : NRF_SAADC_BURST_DISABLED,
-    };
-
     nrf_saadc_oversample_set(NRF_SAADC, LOG2(OVERSAMPLE));
+#if defined(CONFIG_SOC_SERIES_NRF54L)
+    nrf_saadc_burst_set(NRF_SAADC,
+                        OVERSAMPLE > 1 ? NRF_SAADC_BURST_ENABLED : NRF_SAADC_BURST_DISABLED);
+#endif
     for (int r = 0; r < ROWS; r++) {
-        nrf_saadc_channel_init(NRF_SAADC, r, &channel);
+        nrf_saadc_channel_init(NRF_SAADC, r, &row_channel);
         nrf_saadc_channel_input_set(NRF_SAADC, r, nrfx_saadc_ain_get(row_inputs[r]),
                                     NRF_SAADC_INPUT_DISABLED);
     }
@@ -361,7 +398,7 @@ static int saadc_init(void) {
     return 0;
 }
 
-/* Column c on, and its rows sampled once the settle time is up (TIMER2 -> PPI -> SAMPLE) */
+/* Column c on, and its rows sampled once the settle time is up (SCAN_TIMER -> PPI -> SAMPLE) */
 static void start_column(int c) {
     nrf_saadc_buffer_init(NRF_SAADC, &hall.samples[c * ROWS], ROWS);
     nrf_saadc_task_trigger(NRF_SAADC, NRF_SAADC_TASK_START);
@@ -464,6 +501,8 @@ static void scans_reset(void) {
 static void dump_scan_time(uint32_t scan_us, uint32_t after_us);
 #endif
 
+#if IS_ENABLED(CONFIG_THIRZY_SCAN_VOLTAGE)
+
 /* An input read asked for by another thread, done by the scan thread */
 static K_MUTEX_DEFINE(input_lock);
 static K_SEM_DEFINE(input_done, 0, 1);
@@ -542,6 +581,8 @@ int thirzy_hall_matrix_read_input_mv(uint8_t input) {
     return mv;
 }
 
+#endif /* IS_ENABLED(CONFIG_THIRZY_SCAN_VOLTAGE) */
+
 /*
  * Waits for the next scan and takes its readings into raw[]. Returns with
  * the lock held, also on failure: -EAGAIN while suspended, or a failed scan
@@ -590,7 +631,7 @@ static int next_scan(void) {
     }
 }
 
-/* TIMER2 (one shot of SETTLE_US, 1 us ticks), a PPI channel and the SAADC interrupt */
+/* SCAN_TIMER (one shot of SETTLE_US, 1 us ticks), a PPI channel and the SAADC interrupt */
 static int scan_hw_setup(void) {
     nrfx_gppi_handle_t ppi;
 
@@ -1094,10 +1135,12 @@ static void scan_thread(void *p1, void *p2, void *p3) {
             hall.next_error_log = now + ERROR_LOG_PERIOD_MS;
         }
 
+#if IS_ENABLED(CONFIG_THIRZY_SCAN_VOLTAGE)
         if (atomic_cas(&input_wanted, 1, 0)) {
             input_result = read_input_mv(input_pin);
             k_sem_give(&input_done);
         }
+#endif
 
         k_mutex_unlock(&hall.lock);
 

@@ -1,17 +1,13 @@
 /*
- * Low-battery cutoff: once the cell reads below CONFIG_THIRZY_BATTERY_CUTOFF_MV
- * on battery power, a few times in a row, this half turns itself off:
- *   1. every key column off
- *   2. the status light off
- *   3. nRF System OFF
- * The cell's protection IC (3.0 V) is only the backstop.
- *
- * Nothing wakes System OFF but reset, the power switch, or USB power
- * coming in (the nRF52840 wakes on VBUS); the next boot checks again. On USB
- * the charger feeds the cell, so the cutoff waits.
- *
- * What hangs off the cell directly stays powered: the touch ID board on J8,
- * and the unused LED driver (~3 uA, shut down).
+ * Low-battery cutoff: on battery power, once the voltage is below the empty one
+ * a few times in a row, this half turns itself off:
+ *   - nRF52: ZMK's soft off, which suspends every device, then System OFF.
+ *     Reset, the power switch or USB power coming in wakes it.
+ *   - with an nPM1300 power chip: its ship mode, which cuts the cell off from
+ *     the whole board. USB power coming in wakes it, or the power switch once
+ *     it has been off long enough for the capacitors to drain.
+ * The next boot checks again. On USB the charger feeds the cell, so the cutoff
+ * waits.
  *
  * ZMK samples the battery only while active, so this keeps its own timer,
  * on ZMK's low-priority work queue like ZMK's own battery sampling: the two
@@ -20,27 +16,21 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <zephyr/device.h>
-#include <zephyr/devicetree.h>
-#include <zephyr/drivers/sensor.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/pm/device.h>
-#include <hal/nrf_power.h>
 
-#include <zmk/pm.h>
 #include <zmk/workqueue.h>
 
-#include <thirzy/indicator.h>
+#include "battery.h"
 
-LOG_MODULE_REGISTER(thirzy_power, CONFIG_THIRZY_LOG_LEVEL);
-
-#if !DT_HAS_CHOSEN(zmk_battery)
-#error "The battery cutoff needs a zmk,battery chosen node"
+#if IS_ENABLED(CONFIG_BATTERY_NPM1300)
+#include <zephyr/drivers/regulator.h>
+#else
+#include <zmk/pm.h>
 #endif
 
-#define CUTOFF_MV CONFIG_THIRZY_BATTERY_CUTOFF_MV
+LOG_MODULE_DECLARE(battery, CONFIG_BATTERY_LOG_LEVEL);
 
 #define FIRST_CHECK K_SECONDS(5)
 #define CHECK_PERIOD K_SECONDS(60)
@@ -48,7 +38,7 @@ LOG_MODULE_REGISTER(thirzy_power, CONFIG_THIRZY_LOG_LEVEL);
 #define RECHECK_PERIOD K_SECONDS(5)
 #define LOW_READINGS 3
 
-static const struct device *const battery = DEVICE_DT_GET(DT_CHOSEN(zmk_battery));
+static const struct device *const battery = DEVICE_DT_GET(BATTERY_NODE);
 
 static int low_readings;
 
@@ -59,8 +49,19 @@ static void check_in(k_timeout_t delay) {
     k_work_schedule_for_queue(zmk_workqueue_lowprio_work_q(), &check_work, delay);
 }
 
-/* VBUSDETECT works without the USB stack, which is off on a peripheral */
-static bool on_usb_power(void) { return nrf_power_usbregstatus_vbusdet_get(NRF_POWER); }
+/* Returns only on failure */
+#if IS_ENABLED(CONFIG_BATTERY_NPM1300)
+static int switch_off(void) {
+    int err = regulator_parent_ship_mode(
+        DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(nordic_npm1300_regulator)));
+
+    /* The power goes a moment later */
+    k_sleep(K_MSEC(100));
+    return err;
+}
+#else
+static int switch_off(void) { return zmk_pm_soft_off(); }
+#endif
 
 static int battery_mv(void) {
     struct sensor_value value;
@@ -73,23 +74,14 @@ static int battery_mv(void) {
 }
 
 static void power_off(int mv) {
-    LOG_WRN("Battery at %d mV, below %d mV: powering off", mv, CUTOFF_MV);
+    LOG_WRN("Battery at %d mV, below %d mV: powering off", mv, BATTERY_EMPTY_MV);
 
-#if DT_HAS_COMPAT_STATUS_OKAY(thirzy_kscan_hall_matrix)
-    pm_device_action_run(DEVICE_DT_GET(DT_INST(0, thirzy_kscan_hall_matrix)),
-                         PM_DEVICE_ACTION_SUSPEND);
-#endif
-#if IS_ENABLED(CONFIG_THIRZY_INDICATOR)
-    thirzy_indicator_off();
-#endif
-
-    /* Suspends the remaining devices, then System OFF; returns only on failure */
-    int err = zmk_pm_soft_off();
+    int err = switch_off();
     LOG_ERR("Powering off failed (%d)", err);
 }
 
 static void check_battery(struct k_work *work) {
-    if (on_usb_power()) {
+    if (battery_on_usb_power()) {
         low_readings = 0;
         check_in(CHECK_PERIOD);
         return;
@@ -102,7 +94,7 @@ static void check_battery(struct k_work *work) {
         return;
     }
 
-    if (mv >= CUTOFF_MV) {
+    if (mv >= BATTERY_EMPTY_MV) {
         low_readings = 0;
         check_in(CHECK_PERIOD);
         return;
@@ -111,7 +103,7 @@ static void check_battery(struct k_work *work) {
     if (++low_readings >= LOW_READINGS) {
         power_off(mv);
     } else {
-        LOG_WRN("Battery at %d mV, below %d mV (%d/%d)", mv, CUTOFF_MV, low_readings,
+        LOG_WRN("Battery at %d mV, below %d mV (%d/%d)", mv, BATTERY_EMPTY_MV, low_readings,
                 LOW_READINGS);
     }
     check_in(RECHECK_PERIOD);

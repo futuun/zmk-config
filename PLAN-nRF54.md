@@ -4,27 +4,32 @@ Goal: run ZMK on the second pair of rev 1 PCBs, which have the nRF54LM20A Sense 
 
 ## Step 1: Zephyr 4.5 on the nRF52 halves
 - The nRF54LM20A needs Zephyr 4.5 and ZMK is still on 4.1. What ZMK needs for it is in config/zephyr/, and build.sh applies it.
-- It builds since 2026-12-22. Left to do: flash both halves and use them until they're as stable as before. The last 4.1 firmware is in firmware/zephyr-4.1/.
+- The right half runs on it since 2026-12-22, with its old settings. Left to do: both halves after a wipe and a new pairing, then use them until they're as stable as before. The last 4.1 firmware is in firmware/zephyr-4.1/.
 
 ## Step 2: ZMK on the right nRF54 half, on its own
-- Look at Framework's ZMK fork first (github.com/FrameworkComputer/zmk): their wireless keyboard has the same chip and power chip, and its firmware was due to be published.
-- Flashing and logs go through the on-board SAMD11. Use `west flash --verify`, as a failed flash was once reported as a success, and never a mass erase.
-- The nRF54 has no USB of its own, so it's Bluetooth only: fit the antenna. Solder BAT+, or the sensor rail feeds back into the unused LED driver.
-- Zephyr's hello world first, then a ZMK board based on Zephyr's `xiao_nrf54lm20a/nrf54lm20a/cpuapp`, paired with the Mac. No split yet, so the daily keyboard's pairings stay out of it.
-- Off in the overlay: uart21, i2c22 and spi23 (their pins are our columns), the adc node (our driver programs the ADC itself), and the supply of the IMU and microphone. BUCK2 stays on, it feeds the sensors.
-- Start the nPM1300 charger driver early: Seeed warns of boot loops otherwise.
+- Works since 2026-12-22, with the antenna and on battery: all 13 keys read cleanly and type over Bluetooth. `./build.sh nrf54 debug`, `./flash.sh nrf54 debug`, then read the log from its USB port.
+- It needs its antenna: it's Bluetooth only (the nRF54 has no USB of its own), and the XIAO has none built in. The Mac gets -53 dBm with it, and got -90 without, where the link kept dropping.
+- On its first boot, still without the antenna, it went silent for 40 seconds, until a reset. That was probably the radio, but a crash isn't ruled out. It restarts after one now, and the log shows it.
+- It runs from USB power too, no battery needed; the red charge light flickers then. Do solder the XIAO's own BAT+ pad (28) to the PCB, or the sensor rail feeds back into the unused LED driver.
+- It pairs as "Thirzy 54" and has no split yet, so the daily keyboard's pairings stay out of it.
+- It uses Zephyr's own board, `xiao_nrf54lm20a/nrf54lm20a/cpuapp`. A ZMK variant of that would lose Seeed's start order for the power chip, and they warn of boot loops without it. What differs from the nRF52 is in thirzy/boards/shields/thirzy/boards/.
+- Never erase the whole chip: the next flash can fail and still look fine, so flash.sh also verifies. `./build.sh nrf54 wipe` clears the settings.
+- If the log stays empty, try Zephyr's hello_world. If only Bluetooth is missing, its peripheral_hids sample.
 
 ## Step 3: key scan
-- Right half: rows P1.00, P1.31, P1.30 (AIN0-2), columns P1.29, P1.08, P1.09, P1.04, P1.05, P1.06. Left half: columns P1.06, P1.09, P1.08, P1.07, P1.03, P1.29. Check them against the schematic.
-- Ready for both chips: the timer-to-ADC link, the ADC input numbers and the key events. hall_keys, the analog mouse and the behaviors carry over unchanged.
-- To write: a TIMER2x instance, the ADC's internal 0.9 V reference, one BURST setting for all channels, no 241/276 reset. Keep the drain after calibration. Avoid DPPIC20 channel 8, which Bluetooth uses but nrfx doesn't reserve.
-- The driver already marks the 5 positions without a switch. They read half the sensor rail, so they also show how steady it is.
+- One driver for both chips. The nRF52 firmware came out byte for byte the same.
+- Columns use the XIAO's own pin names (D3-D10), so both XIAOs share one list per half.
+- `zero-field` is what the 5 positions without a switch read (2503 to 2517). The driver takes a key for empty only within 40 counts of it, so check it on the left half too.
+- First log against the nRF52 at the same averaging (logs in nRF52-logs/): 3.0 mV of noise instead of 1.6, 0.53 ms per scan instead of 0.58. Averaging 4x (0.64 ms per scan) only took 13% off, 4.5 to 3.9 counts, so more won't help: the noise is slower than the averaging. It's the sensors' supply rippling at ~14 kHz, and only on USB: on battery the noise is as low as the nRF52's (0.24% of a press).
 
 ## Step 4: the rest
-- Battery level and USB detection from the nPM1300, the battery cutoff, the status light on P1.22-24.
+- Battery level and cutoff through the power chip work, tried on 2026-12-23. The cutoff uses its ship mode, which cuts all power on the XIAO until USB is plugged in. The power switch wakes it too, but only after about half a minute off: the capacitors keep the chip asleep.
+- The battery code is a module of its own since 2026-12-23, `battery/`, shared by both chips. The Mac shows each half's battery as L and R, and hides one that's off or has no battery. It draws no charging icon for L and R, only for a single battery.
+- Tried with cells at 3.27, 3.21 and 3.15 V: noise and settling stay as with a full one, but below ~3.3 V the sensors' supply sinks with the cell, and every reading with it. Keys press up to 0.07, 0.3 and 0.65 mm early, and some vanish at 3.15 V. So the cutoff here is 3.3 V, not the nRF52's 3.1 V. The chip's own supply drops further (3.026 V), so scaling the readings by it won't work.
+- To go as low as the nRF52, the ADC needs the sensors' supply as its reference (see Risks).
+- The charger is set to 300 mA and 4.15 V (the XIAO's defaults: 150 mA and 4.2 V, which is ±1%). It stops after 7 h until USB is replugged, so ~2 Ah per plug-in. It can do up to 800 mA, but the 0.61 ohm between cell and chip slows it down early above ~450 mA.
 - The left half, then the split.
-- Compare noise and scan time with the nRF52 (2.0 counts at 2x, 0.58 ms per scan, logs in nRF52-logs/). In mV: a count is 0.81 mV there and 0.66 mV here.
 
 ## Risks
-- The sensors get their own buck regulator, so its ripple and drift go straight into the readings. If that shows, divide every reading by an empty position's. Or give the ADC the rail as its reference on D5: on the right half a 1.8k resistor between J5 pins 7 and 8 does it, the left half would need a PCB change.
+- The sensors get their own buck regulator, so its ripple and drift go straight into the readings. The empty positions read 0.45% higher in the second log than in the first, which is harmless. If it gets worse, divide every reading by an empty position's. Or give the ADC the rail as its reference on D5: on the right half a 1.8k resistor between J5 pins 7 and 8 does it, the left half would need a PCB change.
 - ZMK's Bluetooth split on the nRF54 is untested as far as we know. One report of this XIAO never showing up over Bluetooth on a newer Zephyr was closed unsolved.

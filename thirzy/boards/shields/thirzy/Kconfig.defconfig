@@ -7,6 +7,9 @@ if SHIELD_THIRZY_RIGHT
 config ZMK_SPLIT_ROLE_CENTRAL
     default y
 
+config BATTERY_CENTRAL_ON_RIGHT
+    default y
+
 endif # SHIELD_THIRZY_RIGHT
 
 if SHIELD_THIRZY

@@ -12,12 +12,12 @@
 
 &kscan0 {
     col-gpios
-        = <&gpio0 29 GPIO_ACTIVE_HIGH> // COL1: pad 4, D3
-        , <&gpio1 11 GPIO_ACTIVE_HIGH> // COL2: pad 7, D6
-        , <&gpio1 12 GPIO_ACTIVE_HIGH> // COL3: pad 8, D7
-        , <&gpio1 13 GPIO_ACTIVE_HIGH> // COL4: pad 9, D8
-        , <&gpio1 14 GPIO_ACTIVE_HIGH> // COL5: pad 10, D9
-        , <&gpio1 15 GPIO_ACTIVE_HIGH> // COL6: pad 11, D10 (thumbs)
+        = <&xiao_d 3 GPIO_ACTIVE_HIGH>  // COL1
+        , <&xiao_d 6 GPIO_ACTIVE_HIGH>  // COL2
+        , <&xiao_d 7 GPIO_ACTIVE_HIGH>  // COL3
+        , <&xiao_d 8 GPIO_ACTIVE_HIGH>  // COL4
+        , <&xiao_d 9 GPIO_ACTIVE_HIGH>  // COL5
+        , <&xiao_d 10 GPIO_ACTIVE_HIGH> // COL6 (thumbs)
         ;
 };
 

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Battery level from a voltage that another sensor measures, such as Zephyr's
+  voltage-divider. Make it zmk,battery in /chosen.
+
+compatible: "zmk,battery-sensor"
+
+include: battery-level.yaml
+
+properties:
+  voltage-sensor:
+    type: phandle
+    required: true
+
+  charging-gpios:
+    type: phandle-array
+    description: The charger's status output, active while it charges.
+
+  charging-rise-millivolts:
+    type: int
+    default: 0
+    description: |
+      How much higher the battery reads while charging: the charge current
+      loses that much on its way to the cell.

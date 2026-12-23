@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+
+# What turns a battery's voltage into a level, however it's measured
+
+include: battery.yaml
+
+properties:
+  empty-millivolts:
+    type: int
+    required: true
+    description: 0%. The keyboard powers off here (CONFIG_BATTERY_CUTOFF).
+
+  full-millivolts:
+    type: int
+    required: true
+    description: 100%. A charged cell settles a little below 4.2 V.
+
+  offset-millivolts:
+    type: int
+    default: 0
+    description: |
+      Added to every reading: the battery's voltage on a meter, minus the one
+      in the log. A negative one is written <(-20)>.

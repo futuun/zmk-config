@@ -1,0 +1,76 @@
+/*
+ * Thirzy on the XIAO nRF54LM20A Sense.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+
+/ {
+    /* The XIAO's RGB LED as a status light */
+    indicator {
+        compatible = "thirzy,indicator";
+        red-gpios = <&gpio1 22 GPIO_ACTIVE_LOW>;
+        green-gpios = <&gpio1 24 GPIO_ACTIVE_LOW>;
+        blue-gpios = <&gpio1 23 GPIO_ACTIVE_LOW>;
+    };
+
+    pwmleds {
+        status = "disabled";
+    };
+};
+
+&battery {
+    compatible = "zmk,battery-npm1300";
+    charger = <&pmic_charger>;
+    /*
+     * Below ~3.3 V the sensors' supply sinks with the cell. The ADC doesn't
+     * measure against it here, so keys press early: 0.07 mm at 3.27 V, 0.3 mm
+     * at 3.21 V
+     */
+    empty-millivolts = <3300>;
+    /* Against a meter: 17 mV high at 4.197 V, 12 mV at 3.150 V */
+    offset-millivolts = <(-15)>;
+    /*
+     * The holder, the PCB's fuse and five transistors. Measured on the right
+     * half: 3932 mV at 153 mA, 3838 mV with the charger off
+     */
+    cell-to-chip-milliohms = <610>;
+};
+
+/* The end voltage is within 1%, so the cell never goes over 4.2 V */
+&pmic_charger {
+    current-microamp = <300000>;
+    term-microvolt = <4150000>;
+};
+
+/* Drives the same LED */
+&pwm20 {
+    status = "disabled";
+};
+
+&kscan0 {
+    // D0 (P1.00), D1 (P1.31), D2 (P1.30)
+    row-inputs = <NRF_SAADC_AIN0 NRF_SAADC_AIN1 NRF_SAADC_AIN2>;
+    // What the right half's positions without a switch read
+    zero-field = <2510>;
+    // Full scale is 2.7 V here, not the sensors' 3.3 V: 1.22 times the nRF52's counts
+    range-min = <550>;
+    range-max = <1467>;
+    // On USB the sensors' own regulator adds ripple: 4.2 counts of noise at 4x, 2.4 on battery
+    oversample = <4>;
+};
+
+/* The IMU and the microphone aren't used, so their supply stays off */
+&lsm6ds3tr_c {
+    status = "disabled";
+};
+
+&i2c30 {
+    status = "disabled";
+};
+
+&imu_vdd {
+    /delete-property/ regulator-boot-on;
+    regulator-boot-off;
+};

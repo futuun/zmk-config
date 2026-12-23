@@ -463,6 +463,7 @@ static void test_zero_field_learned(void) {
     /* Within NO_MAGNET_BAND, or the key wouldn't notice its switch is out */
     setup("Zero field 30 off: right again once its switch has been out for 5 s");
     sim[0].offset = 30;
+    now = 30000;
     boot();
     check_learned_keystroke(0, 300);
 
@@ -486,6 +487,18 @@ static void test_zero_field_learned(void) {
     hold_down(0, 3200);
     expect(saves > 0, "asked to save");
     check_learned_keystroke(0, 60);
+}
+
+static void test_flat_cell(void) {
+    setup("nRF54 on a flat cell: every key reads like an empty one until the cutoff, 15 s in");
+    for (int k = 0; k < KEYS; k++) {
+        sim[k].offset = -REST_FIELD;
+    }
+    boot();
+    idle_for(20000);
+    expect(keys[0].no_switch, "taken for an empty one");
+    expect(keys[0].zero == 0 && saves == 0, "but no zero field learned (%d, %d saves)", keys[0].zero,
+           saves);
 }
 
 static void test_depth(void) {
@@ -834,6 +847,7 @@ int main(int argc, char **argv) {
     test_magnet_variation();
     test_zero_field_error();
     test_zero_field_learned();
+    test_flat_cell();
     test_depth();
     test_south_pole();
     test_no_chatter();

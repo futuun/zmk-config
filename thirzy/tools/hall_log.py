@@ -223,11 +223,15 @@ def compare(a, b, names):
 
 
 def main():
+    global ZERO_FIELD
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("logs", nargs="+")
     parser.add_argument("--compare", action="store_true", help="compare the last tables of two logs")
     parser.add_argument("--half", choices=NAMES, help="default: right if the log has USB HID lines")
+    parser.add_argument("--zero", type=int, default=ZERO_FIELD,
+                        help="the board's zero-field (2510 on the nRF54, default %(default)s)")
     args = parser.parse_args()
+    ZERO_FIELD = args.zero
 
     if args.compare:
         if len(args.logs) != 2:

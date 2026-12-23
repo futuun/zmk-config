@@ -1,0 +1,70 @@
+/*
+ * Thirzy on the XIAO nRF52840 Plus.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+
+/ {
+    /* xiao_ble's divider on RAW (P0.31), enabled by P0.14 below */
+    battery_voltage: battery-voltage {
+        compatible = "thirzy,scan-voltage";
+        input = <NRF_SAADC_AIN7>;
+        output-ohms = <510000>;
+        full-ohms = <1510000>; // 1M + 510k
+    };
+
+    /* The XIAO's RGB LED as a status light */
+    indicator {
+        compatible = "thirzy,indicator";
+        red-gpios = <&gpio0 26 GPIO_ACTIVE_LOW>;
+        green-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
+        blue-gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+    };
+};
+
+&kscan0 {
+    // D0 (P0.02), D1 (P0.03), D2 (P0.28)
+    row-inputs = <NRF_SAADC_AIN0 NRF_SAADC_AIN1 NRF_SAADC_AIN4>;
+};
+
+&battery {
+    compatible = "zmk,battery-sensor";
+    voltage-sensor = <&battery_voltage>;
+    /* Against a meter: the left half read 20 mV low, the right one 14 */
+    offset-millivolts = <17>;
+    /* Also drives the red light. Measured: 63 mV left, 72 mV right */
+    charging-gpios = <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+    charging-rise-millivolts = <68>;
+};
+
+/* ZMK's battery driver: the scan reads the battery for the node above */
+&vbatt {
+    status = "disabled";
+};
+
+&gpio0 {
+    /*
+     * Battery divider (1M/510k on P0.31) kept on: Seeed warns P0.14 must be
+     * low while charging. Costs ~2.8 uA.
+     */
+    vbat-enable {
+        gpio-hog;
+        gpios = <14 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "VBAT_EN";
+    };
+
+    /*
+     * Charge current: P0.13 low = 100 mA (high or floating = 50 mA). The
+     * charger stops after a fixed ~10 h, so a plug-in tops up ~1.1 Ah
+     * instead of ~0.5 Ah.
+     */
+    charge-current {
+        gpio-hog;
+        gpios = <13 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "HICHG";
+    };
+};

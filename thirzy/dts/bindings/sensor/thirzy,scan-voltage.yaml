@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: MIT
 
 description: |
-  Battery voltage through a divider, read by the Hall key scan, which owns
-  the SAADC. Make it zmk,battery for ZMK's battery level and the
-  low-battery cutoff.
+  Voltage behind a divider, read by the Hall key scan, which owns the SAADC.
 
-compatible: "thirzy,scan-battery"
+compatible: "thirzy,scan-voltage"
 
 properties:
   input:
@@ -21,6 +19,4 @@ properties:
   full-ohms:
     type: int
     required: true
-    description: |
-      Resistance of the whole divider. Correct a half's reading here,
-      against a meter on the battery.
+    description: Resistance of the whole divider.

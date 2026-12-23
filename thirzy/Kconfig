@@ -4,9 +4,9 @@ config KSCAN_HALL_MATRIX
     bool "Analog Hall-effect key matrix"
     default y
     depends on DT_HAS_THIRZY_KSCAN_HALL_MATRIX_ENABLED
-    # It drives the SAADC, TIMER2 and a PPI channel itself, so the SAADC's
+    # It drives the SAADC, a TIMER and a PPI channel itself, so the SAADC's
     # devicetree node stays disabled
-    depends on SOC_SERIES_NRF52
+    depends on SOC_SERIES_NRF52 || SOC_SERIES_NRF54L
     select GPIO
     select INPUT
     select NRFX_GPPI
@@ -101,32 +101,12 @@ config THIRZY_INDICATOR
     depends on DT_HAS_THIRZY_INDICATOR_ENABLED
     select GPIO
 
-config THIRZY_SCAN_BATTERY
-    bool "Battery voltage, read by the key scan"
+config THIRZY_SCAN_VOLTAGE
+    bool "Voltage of an analog input, read by the key scan"
     default y
-    depends on DT_HAS_THIRZY_SCAN_BATTERY_ENABLED
+    depends on DT_HAS_THIRZY_SCAN_VOLTAGE_ENABLED
     depends on KSCAN_HALL_MATRIX
     select SENSOR
-    select ZMK_BATTERY
-    help
-      A zmk,battery sensor for ZMK's battery level and the low-battery
-      cutoff: the key scan reads the divider between scans.
-
-config THIRZY_BATTERY_CUTOFF
-    bool "Power off below a battery voltage"
-    default y if SHIELD_THIRZY
-    select SENSOR
-    select ZMK_PM_SOFT_OFF
-    select ZMK_LOW_PRIORITY_WORK_QUEUE
-    help
-      On battery power below THIRZY_BATTERY_CUTOFF_MV: every column low,
-      the LEDs to software shutdown, then System OFF. Reset, the power
-      switch or USB power wakes the board.
-
-config THIRZY_BATTERY_CUTOFF_MV
-    int "Cutoff voltage (mV)"
-    default 3400
-    depends on THIRZY_BATTERY_CUTOFF
 
 module = THIRZY
 module-str = thirzy

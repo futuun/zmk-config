@@ -1,10 +1,10 @@
 /*
  * Thirzy rev 1: 36-key split with analog Hall-effect keys. Shared by both
- * halves; thirzy_left/right.overlay add each half's pin map.
+ * halves; thirzy_left/right.overlay add each half's columns, and boards/
+ * what depends on the XIAO.
  *
  * Per half: 18 keys with a TMAG5253BA3 linear Hall sensor under each, read
- * as 6 columns (sensor EN lines) x 3 rows (ADC inputs); a XIAO nRF52840
- * Plus (board xiao_ble//zmk, its extra pads as raw gpio0/gpio1 pins). The
+ * as 6 columns (sensor EN lines) x 3 rows (ADC inputs), and a XIAO. The
  * board's IS31FL3733 LED driver isn't used. Wiring and the reasons behind
  * it: notes/zmk-firmware-brief.md in the keyboard repo.
  *
@@ -13,8 +13,6 @@
 
 #include <dt-bindings/zmk/matrix_transform.h>
 #include <physical_layouts.dtsi>
-#include <zephyr/dt-bindings/adc/nrf-saadc.h>
-#include <zephyr/dt-bindings/i2c/i2c.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
@@ -23,12 +21,11 @@
         zmk,battery = &battery;
     };
 
-    /* xiao_ble's divider on RAW (P0.31), enabled by P0.14 below */
+    /* boards/ adds how the XIAO measures it, config/thirzy.keymap which cell it is */
     battery: battery {
-        compatible = "thirzy,scan-battery";
-        input = <NRF_SAADC_AIN7>;
-        output-ohms = <510000>;
-        full-ohms = <(1000000 + 510000)>;
+        /* The PCB cuts the cell off at 2.95 to 3.05 V. The nRF52 half still works at 3.08 V */
+        empty-millivolts = <3100>;
+        full-millivolts = <4180>;
     };
 
     /*
@@ -106,13 +103,12 @@
     };
 
     /*
-     * Column EN lines (col-gpios) come from each half's overlay. Key feel
-     * (actuation depth, hysteresis) is set in the keymap.
+     * Column EN lines (col-gpios) come from each half's overlay, the rows'
+     * ADC inputs (row-inputs) from the XIAO's. Key feel (actuation depth,
+     * hysteresis) is set in the keymap.
      */
     kscan0: kscan {
         compatible = "thirzy,kscan-hall-matrix";
-        // ROW1 D0 (P0.02), ROW2 D1 (P0.03), ROW3 D2 (P0.28), the same on both halves
-        row-inputs = <NRF_SAADC_AIN0 NRF_SAADC_AIN1 NRF_SAADC_AIN4>;
         settle-us = <50>;
         // Rev 1: σ 2.6 counts without averaging, 2.0 with 2x, 1.5 with 4x (r-os*.log)
         oversample = <2>;
@@ -121,14 +117,6 @@
     /* Cursor and scroll speed from key depth, for &amv and &asc */
     analog_mouse: analog_mouse {
         compatible = "thirzy,analog-mouse";
-    };
-
-    /* The XIAO's RGB LED as a status light, until the LED matrix can take over */
-    indicator {
-        compatible = "thirzy,indicator";
-        red-gpios = <&gpio0 26 GPIO_ACTIVE_LOW>;
-        green-gpios = <&gpio0 30 GPIO_ACTIVE_LOW>;
-        blue-gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
     };
 
     /* Node names kept to 8 characters: ZMK's split runs these by name */
@@ -163,58 +151,20 @@
     };
 };
 
-/*
- * The key scan drives the SAADC itself, so Zephyr's ADC driver stays out,
- * and so does ZMK's battery driver (vbatt): the scan reads the battery for
- * the battery node above.
- */
+/* The key scan drives the SAADC itself, so Zephyr's ADC driver stays out */
 &adc {
     status = "disabled";
 };
 
-&vbatt {
-    status = "disabled";
-};
-
-/*
- * xiao_ble defaults that collide with this board: D8-D10 (P1.13-P1.15)
- * are wired to columns and the LED driver's I2C, never SPI. D6/D7
- * (P1.11/P1.12) are columns too, so the UART there stays off; ZMK's board
- * file already disables it.
- */
+/* The XIAO's own SPI, I2C and UART share their pins with our columns */
 &xiao_spi {
     status = "disabled";
 };
 
-/*
- * xiao_ble enables I2C on D4/D5, which carry columns on the left half, and
- * the LED driver it would reach isn't used: it stays off.
- */
 &xiao_i2c {
     status = "disabled";
 };
 
-&gpio0 {
-    /*
-     * Battery divider (1M/510k on P0.31) kept on: Seeed warns P0.14 must be
-     * low while charging. Costs ~2.8 uA.
-     */
-    vbat-enable {
-        gpio-hog;
-        gpios = <14 GPIO_ACTIVE_HIGH>;
-        output-low;
-        line-name = "VBAT_EN";
-    };
-
-    /*
-     * Charge current: P0.13 low = 100 mA (high or floating = 50 mA). The
-     * charger stops after a fixed ~10 h, so a plug-in tops up ~1.1 Ah
-     * instead of ~0.5 Ah.
-     */
-    charge-current {
-        gpio-hog;
-        gpios = <13 GPIO_ACTIVE_HIGH>;
-        output-low;
-        line-name = "HICHG";
-    };
+&xiao_serial {
+    status = "disabled";
 };

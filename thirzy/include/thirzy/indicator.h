@@ -16,6 +16,3 @@ enum thirzy_signal {
 };
 
 void thirzy_indicate(enum thirzy_signal signal);
-
-/* Off at once, for System OFF: the pins keep their state there */
-void thirzy_indicator_off(void);

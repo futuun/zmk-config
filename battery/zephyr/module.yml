@@ -1,0 +1,7 @@
+# build.sh hands this directory to ZMK as an extra module (ZMK_EXTRA_MODULES)
+name: battery
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    dts_root: .

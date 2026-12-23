@@ -63,6 +63,12 @@ void hall_log(char level, const char *fmt, ...);
 /* Settling time for a switch going out or coming back */
 #define STILL_FAST_MS 300
 
+/*
+ * No zero field is learned this soon after the start: on a flat cell, every
+ * key of the nRF54 reads like an empty one until the cutoff turns it off.
+ */
+#define ZERO_AFTER_MS 30000
+
 /* Range learning skips growth smaller than this (noise at bottom-out)... */
 #define RANGE_STEP 3
 /* ...and asks for a save once a range has grown this much since the last */
@@ -336,7 +342,8 @@ static void measure_zero(struct hall_keys *hk, int k, int32_t raw, int64_t now) 
     struct hall_key *key = &hk->keys[k];
     int32_t ref = key->still_n ? key->still_sum / key->still_n : key->still_ref;
 
-    if (!near_zero_field(hk, key, raw) || abs(raw - ref) > noise_band(key)) {
+    if (now < ZERO_AFTER_MS || !near_zero_field(hk, key, raw) ||
+        abs(raw - ref) > noise_band(key)) {
         still_reset(key, raw, now);
         return;
     }

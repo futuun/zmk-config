@@ -1,7 +1,8 @@
 # Thirzy firmware
 
 ZMK module for the Thirzy, the 36-key Hall-effect split (rev 1): the shield,
-the key scan, the analog mouse and the low-battery cutoff.
+the key scan and the analog mouse. The battery level and the low-battery cutoff
+are a module of their own, `battery/`.
 Keymap and preferences live in `config/` (`thirzy.keymap`, `thirzy.conf`,
 `thirzy_right.conf`). How the boards are wired, and why:
 `notes/zmk-firmware-brief.md` in the keyboard repo.
@@ -15,6 +16,8 @@ keymap and the mouse run there; the left half is a peripheral.
 ./build.sh                      # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
 ./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, wipe)
 ./flash.sh left                 # or right, reset; or e.g. left debug
+./build.sh nrf54 debug          # the right half on a XIAO nRF54LM20A, see PLAN-nRF54.md
+./flash.sh nrf54 debug
 thirzy/tests/hall_keys/run.sh   # key logic against simulated switches, on the Mac
 ```
 
@@ -30,11 +33,10 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 
 | Path | What |
 |---|---|
-| `boards/shields/thirzy/` | Shield: transform, physical layout, ADC channels, pins per half |
-| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with TIMER2 and a PPI channel, scan thread, settings, debug logs |
+| `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
+| `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
-| `drivers/scan_battery.c` | The `zmk,battery` sensor: the key scan reads the battery divider for it |
-| `src/battery_cutoff.c` | Below 3.4 V on battery: columns off, System OFF |
+| `drivers/scan_voltage.c` | The nRF52's battery voltage for `battery/`, read by the key scan |
 | `src/indicator.c` | Status light on the XIAO's RGB LED |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
@@ -132,7 +134,8 @@ field.
 
 Save a log with `tio -L --log-file left.log /dev/tty.usbmodem…`, then
 `thirzy/tools/hall_log.py left.log` turns it into a table per key and a list
-of events; `--compare a.log b.log` puts two side by side.
+of events; `--compare a.log b.log` puts two side by side. For an nRF54 log add
+`--half right --zero 2510`.
 
 Brief §10 items still open:
 
@@ -144,7 +147,8 @@ Brief §10 items still open:
 Done on rev 1: settle time 50 µs (`settle-us`; the sweep that measured it is
 in git history), noise σ 2.3–2.8 counts per key, the VDD/4 reference (the
 internal 0.6 V one came out ~55% noisier), and zero fields within 14 of
-2048 on the sensors measured so far.
+2048 on the sensors measured so far. From a 4.2 V to a 3.08 V cell, noise,
+settling and resting values stay the same.
 
 ## Known limits
 
@@ -176,7 +180,7 @@ Works most of the time:
 Costly:
 
 - A scan takes ~0.6 ms (settles and conversions), but the hardware does
-  it: the system timer's interrupt starts each scan, TIMER2 times each
+  it: the system timer's interrupt starts each scan, a TIMER times each
   settle and starts the SAADC through a PPI channel, and the SAADC's
   interrupt steps the columns. The CPU is free meanwhile, and a busy thread
   only delays processing, not the scans. Before, busy-waiting through
@@ -189,8 +193,7 @@ Costly:
   measured either way.
 - The battery is read between scans, as a fourth channel next to the
   rows (alone, with BURST on, it would hit erratum 212). The scans pause
-  for about a millisecond each time: once a minute for ZMK's battery level
-  and once a minute for the cutoff.
+  for about a millisecond per reading, and a level takes six.
 - No sleep (below).
 
 ## Choices worth knowing
@@ -201,10 +204,18 @@ Costly:
   power switch or USB power wakes it.
 - **Charging at 100 mA** (P0.13 low; the XIAO's default is 50 mA). The
   charger stops after ~10 h, so a plug-in tops up ~1.1 Ah instead of ~0.5 Ah.
-  To go back to 50 mA, remove the `charge-current` hog in `thirzy.dtsi`.
+  To go back to 50 mA, remove the `charge-current` hog in
+  `boards/xiao_ble_nrf52840_zmk.overlay`. The nRF54's XIAO charges at 300 mA
+  up to 4.15 V (`&pmic_charger` in its overlay) and stops after 7 h, so a
+  plug-in tops up ~2 Ah.
 - **The battery divider stays on** (P0.14 held low, ~2.8 µA): Seeed warns
   that P0.14 must be low while charging, and ZMK's driver would let go of it
   between samples.
+- **The low-battery cutoff** is at 3.1 V, which leaves about a tenth of a
+  P30B unused, and at 3.3 V (a fifth) on the nRF54, whose readings sink
+  with the cell below that. What hangs off the cell directly stays powered
+  after it: the touch ID board on J8 and the unused LED driver (~3 µA). The
+  cell's protection IC (3.0 V ±50 mV) is only the backstop.
 - **Behaviors that run on both halves** need node names of 8 characters or
   less: ZMK's BLE split sends them by name in a 9-byte field.
 
@@ -226,7 +237,7 @@ module's mux GPIO driver, and reads at once, with no settle time. cr3e's
 `he,kscan-direct-pulsed` can switch an EN line per column, but it waits for
 the sensors with `k_usleep` (whole 30.5 µs kernel ticks) on the system work
 queue, and sends every key's height through the input subsystem on every
-scan. This module times the settle in hardware (TIMER2, then PPI to the
+scan. This module times the settle in hardware (a TIMER, then PPI to the
 SAADC), reads a column's rows in one SAADC scan, and starts every scan from
 the system timer's interrupt, with the CPU free.
 
@@ -275,4 +286,5 @@ Not verified with a build or test yet.
 ## Not done yet
 
 - Rapid trigger; per-key actuation beyond the mouse keys.
-- The nRF54LM20A XIAO (ZMK doesn't support it yet).
+- The nRF54LM20A XIAO: only the right half, on its own, no split yet
+  (PLAN-nRF54.md).

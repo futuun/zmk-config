@@ -8,10 +8,11 @@
 
 #define DT_DRV_COMPAT thirzy_indicator
 
+#include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
-#include <zephyr/init.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
@@ -86,12 +87,18 @@ void thirzy_indicate(enum thirzy_signal signal) {
     k_work_reschedule(&run_work, K_NO_WAIT);
 }
 
-void thirzy_indicator_off(void) {
-    k_work_cancel_delayable(&run_work);
-    set_color(0);
+#if IS_ENABLED(CONFIG_PM_DEVICE)
+/* Before System OFF, where the pins keep their state */
+static int indicator_pm_action(const struct device *dev, enum pm_device_action action) {
+    if (action == PM_DEVICE_ACTION_SUSPEND) {
+        k_work_cancel_delayable(&run_work);
+        set_color(0);
+    }
+    return 0;
 }
+#endif
 
-static int indicator_init(void) {
+static int indicator_init(const struct device *dev) {
     for (int i = 0; i < ARRAY_SIZE(leds); i++) {
         if (!gpio_is_ready_dt(&leds[i])) {
             return -ENODEV;
@@ -105,4 +112,7 @@ static int indicator_init(void) {
     return 0;
 }
 
-SYS_INIT(indicator_init, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE);
+PM_DEVICE_DT_INST_DEFINE(0, indicator_pm_action);
+
+DEVICE_DT_INST_DEFINE(0, indicator_init, PM_DEVICE_DT_INST_GET(0), NULL, NULL, POST_KERNEL,
+                      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, NULL);

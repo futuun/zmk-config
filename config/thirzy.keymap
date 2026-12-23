@@ -25,6 +25,13 @@
     boost-ms = <200>;
 };
 
+// Discharge curve of the cell in each half, a Molicel P30B. For another cell,
+// see battery/README.md
+&battery {
+    ocv-capacity-table-0 = <2640000 3104000 3301000 3479000 3589000 3701000
+                            3796000 3883000 3996000 4079000 4190000>;
+};
+
 // Mouse keys (FUNCTION layer): speeds at full depth, in units per second.
 // Slower near the actuation point (thirzy/dts/bindings/input/thirzy,analog-mouse.yaml).
 // &aspd N (W F P on FUNCTION): hold for N percent of that speed

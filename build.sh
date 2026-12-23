@@ -15,6 +15,10 @@
 #                       let them boot once, then flash the normal firmware.
 #                       Unlike settings_reset they keep the keymap, so the
 #                       bootloader keys still work with the case closed.
+#   ./build.sh nrf54 [debug|sweep|wipe]
+#                       the same for the right half on a XIAO nRF54LM20A.
+#                       Flash with ./flash.sh nrf54; its log comes over the
+#                       USB port too, at 115200 baud
 #
 # Requires: west with jsonschema (uv tool), ninja (uv tool), Zephyr SDK 1.0
 # (~/zephyr-sdk-*)
@@ -25,8 +29,14 @@ cd "$(dirname "$0")"
 
 BOARD=xiao_ble//zmk
 OUT=firmware
-# Shield, key scan driver and board-level code
-MODULES="$PWD/thirzy"
+# Shield, key scan driver and board-level code; battery level and cutoff
+MODULES="$PWD/thirzy;$PWD/battery"
+
+NRF54=
+if [[ ${1-} == nrf54 ]]; then
+    NRF54=y
+    shift
+fi
 
 case "${1-}" in
     "")
@@ -70,10 +80,27 @@ case "${1-}" in
         EXTRA_CONFIG=(-DCONFIG_ZMK_SETTINGS_RESET_ON_START=y)
         ;;
     *)
-        echo "usage: $0 [debug|sweep|wipe]" >&2
+        echo "usage: $0 [nrf54] [debug|sweep|wipe]" >&2
         exit 1
         ;;
 esac
+
+if [[ -n $NRF54 ]]; then
+    BOARD=xiao_nrf54lm20a/nrf54lm20a/cpuapp
+    TARGETS=(thirzy_right)
+    SUFFIX=_nrf54$SUFFIX
+    # Logs go to the serial port, so they need no USB snippet
+    if [[ ${#SNIPPETS[@]} -gt 0 ]]; then
+        SNIPPETS=()
+        EXTRA_CONFIG+=(
+            -DCONFIG_SERIAL=y
+            -DCONFIG_CONSOLE=y
+            -DCONFIG_UART_CONSOLE=y
+            -DCONFIG_LOG=y
+            -DCONFIG_LOG_BUFFER_SIZE=8192
+        )
+    fi
+fi
 
 mkdir -p "$OUT"
 
@@ -87,8 +114,14 @@ for shield in "${TARGETS[@]}"; do
     west build -p -s zmk/app -d "build/$name" -b "$BOARD" ${SNIPPETS[@]+"${SNIPPETS[@]}"} -- \
         -DSHIELD="$shield" -DZMK_CONFIG="$PWD/config" -DZMK_EXTRA_MODULES="$MODULES" \
         -DZEPHYR_TOOLCHAIN_VARIANT=zephyr ${EXTRA_CONFIG[@]+"${EXTRA_CONFIG[@]}"}
-    cp "build/$name/zephyr/zmk.uf2" "$OUT/$name.uf2"
+    if [[ -z $NRF54 ]]; then
+        cp "build/$name/zephyr/zmk.uf2" "$OUT/$name.uf2"
+    fi
 done
+
+if [[ -n $NRF54 ]]; then
+    exit
+fi
 
 echo
 echo "Firmware collected in $OUT/:"

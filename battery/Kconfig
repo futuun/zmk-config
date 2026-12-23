@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+
+config BATTERY_SENSOR
+    bool "Battery level from another sensor's voltage"
+    default y
+    depends on DT_HAS_ZMK_BATTERY_SENSOR_ENABLED
+    # They can tell whether USB is plugged in
+    depends on SOC_NRF52840 || SOC_NRF52833
+    select GPIO
+    select SENSOR
+    select ZMK_BATTERY
+    select BATTERY_LEVEL
+
+config BATTERY_NPM1300
+    bool "Battery level from an nPM1300 power chip"
+    default y
+    depends on DT_HAS_ZMK_BATTERY_NPM1300_ENABLED
+    select SENSOR
+    select ZMK_BATTERY
+    select BATTERY_LEVEL
+
+# Set by the two above
+config BATTERY_LEVEL
+    bool
+
+if BATTERY_LEVEL
+
+config BATTERY_SIDES
+    bool "Report the battery of each half, as left and right"
+    default y
+    depends on ZMK_BLE && ZMK_BATTERY_REPORTING && !BT_BAS
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
+    select BT_GATT_CLIENT
+    help
+      The central half reports both. It needs CONFIG_BT_BAS=n, and
+      CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING=y to know the
+      other half's level.
+
+      The names can't be changed, macOS knows no others for two halves.
+
+config BATTERY_CENTRAL_ON_RIGHT
+    bool "The central is the right half"
+    depends on BATTERY_SIDES
+    help
+      Reports the central's battery as right and the other half's as left.
+      Without this, it's the other way round.
+
+config BATTERY_SIDES_MACOS_WORKAROUND
+    bool "Keep both halves visible in macOS's Bluetooth settings"
+    depends on BATTERY_SIDES
+    help
+      System Settings merges left and right into one battery when they're less
+      than 10 percentage points apart, such as 40% and 49%, and either both or
+      none of them are charging. That works for AirPods, but for a keyboard it
+      then shows no battery at all (seen on macOS 27.3).
+
+      With this, the fuller half is reported as charging and the other one as
+      not, but only while macOS would hide them. System Settings doesn't show
+      whether a half is charging. The Batteries widget might.
+
+config BATTERY_UPDATES
+    bool "Check the battery every few seconds on USB"
+    default y
+    depends on ZMK_BATTERY_REPORTING
+    # Tells the central half whether this one is charging
+    select BT_BAS_BLS if BT_BAS
+
+config BATTERY_CUTOFF
+    bool "Power off when the battery is empty"
+    default y
+    select ZMK_PM_SOFT_OFF if SOC_SERIES_NRF52
+    select ZMK_LOW_PRIORITY_WORK_QUEUE
+
+module = BATTERY
+module-str = battery
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # BATTERY_LEVEL

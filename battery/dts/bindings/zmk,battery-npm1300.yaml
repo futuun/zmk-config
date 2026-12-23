@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Battery level from an nPM1300 power chip. Make it zmk,battery in /chosen.
+
+compatible: "zmk,battery-npm1300"
+
+include: battery-level.yaml
+
+properties:
+  charger:
+    type: phandle
+    required: true
+    description: The chip's nordic,npm1300-charger node.
+
+  cell-to-chip-milliohms:
+    type: int
+    default: 0
+    description: |
+      Resistance between the cell and the chip. While charging, the chip
+      reads higher than the cell because of it.
