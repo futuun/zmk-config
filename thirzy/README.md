@@ -15,7 +15,7 @@ half is a peripheral.
 
 ```sh
 ./build.sh                      # firmware/thirzy_left.uf2, thirzy_right.uf2, settings_reset.uf2
-./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, strokes, wipe)
+./build.sh debug                # with USB logs, *_debug.uf2 (also: sweep, strokes, rate, wipe)
 ./flash.sh left                 # or right, reset; or e.g. left debug
 ./build.sh nrf54                # the keyboard with nRF54 XIAOs, see PLAN-nRF54.md; or e.g. nrf54 debug
 ./flash.sh nrf54 left           # or right; or e.g. nrf54 left debug
@@ -35,16 +35,19 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | Path | What |
 |---|---|
 | `docs/key-feel.md` | Actuation, rapid trigger and SOCD: settings for every key and per layer |
+| `docs/key-repeat.md` | Speed of key repeat, mouse and scrolling: settings for every key and per layer |
 | `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
 | `drivers/scan_voltage.c` | The nRF52's battery voltage for `battery/`, read by the key scan |
 | `src/indicator.c` | Status light on the XIAO's RGB LED |
 | `src/key_lists.c` | Settings per key and layer, from the lists in the keymap |
+| `src/key_repeat.c`, `src/repeat_keys.c` | Repeats held keys |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
-| `src/behavior_analog_speed.c` | `&aspd`: hold for a slower or faster mouse |
+| `src/behavior_analog_speed.c` | `&aspd`: hold for slower or faster repeat, mouse and scrolling |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
+| `tests/key_repeat/` | Host tests of `repeat_keys.c` |
 | `tools/hall_log.py` | Debug log to a table per key, and its events |
 | `tools/settle_sweep.py` | One-off firmware measuring the sensors' settle after EN, and a reader for its log |
 
@@ -67,11 +70,9 @@ own once its switch has been out for 5 s.
 ## Mouse
 
 `&amv` moves the cursor and `&asc` scrolls while a key is held, faster the
-deeper it goes. Full speeds are `AMV_MAX` / `ASC_MAX` in
-`config/thirzy.keymap`; the curve, an optional boost for keys held deep,
-and their defaults are in `dts/bindings/input/thirzy,analog-mouse.yaml`.
-While an `&aspd N` key is held, the cursor and scrolling go at N percent of
-their speed.
+deeper it goes. `docs/key-repeat.md` explains how to set their speed. The
+curve, an optional boost for keys held deep, and their defaults are in
+`dts/bindings/input/thirzy,analog-mouse.yaml`.
 
 The FUNCTION layer sets these keys' actuation to 0, as shallow as noise
 allows, so the movement starts early. They go on the right half: only it
@@ -285,6 +286,5 @@ Not verified with a build or test yet.
 
 ## Not done yet
 
-- Key repeat (PLAN-keys.md).
 - The keyboard with nRF54LM20A XIAOs works as a split, but isn't in daily use
   yet (PLAN-nRF54.md).

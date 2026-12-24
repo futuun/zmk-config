@@ -21,7 +21,12 @@ a module of its own (step 5), and they move with it (the user, 2026-12-24).
 - **Step 3 works** in its first version, last one wins, with `release-hysteresis-percent`
   gone (the user, 2026-12-24).
 - **A SOCD mode per pair works** too (the user's idea, 2026-12-24): scroll deepest, mouse
-  decelerating, arrows last wins. Next: step 4.
+  decelerating, arrows last wins.
+- **Step 4, key repeat, works** (the user, 2026-12-24).
+- **The user's additions to step 4 work too** (2026-12-24): one speed per key, at full depth, the rest
+  in proportion; a default for every key that types; mouse and scroll speeds in the same
+  list; repeat's defaults in `&kscan0`, like the others;
+  `&aspd` for key repeat too.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -108,35 +113,39 @@ keymap {
 - After a layer change the losing key doesn't come back: it would press what it does on
   the new layer.
 
-## 4. Key repeat
+## 4. Key repeat (`thirzy/src/repeat_keys.c`, built)
 
-- macOS repeat is off: its fastest is too slow for the user, and it can't
-  repeat `&uc` keys, since those send a finished sequence on press.
-- A module of our own, `repeat/`, next to `battery/`. The last key pressed
-  repeats; letting it go resumes the one still held.
-- Set in lists too: the interval in ms (0: no repeat), the one at full depth, and
-  whether the key needs tap-then-hold. The delay can start as one setting for all.
-- 200 ms delay. Unicode every 60 ms (10 Bluetooth reports per character).
-  Backspace/Delete and arrows faster the deeper they're pressed: 40 ms at the
-  actuation point, 15 ms at the bottom, both settings, fixed speed optional.
-- Depth is an optional hook the Hall code fills in, so `repeat/` works on any
-  keyboard. Right half only, where Backspace and the arrows are.
-- The user wants to choose per key whether plain letters repeat, off at first.
-- Tap-then-hold (tap, then press again and hold) starts a repeat on unicode and
-  letters, so home-row mods act like the other keys. A plain hold does on
-  Backspace and arrows.
-- A repeat runs the key's whole binding again (release, then press), so it works
-  for `&kp`, `&uc` and morphs alike. Letting go of Option early turns `łłł` into
-  `łłłlll`; the user is fine with that.
-- Watch out for home-row mods: a key held as Ctrl or Shift must not repeat, and
-  a repeat has to come out as the tap at once. ZMK's quick tap does that only
-  within 175 ms of the last tap, less than the 200 ms delay.
-- [chelming/zmk-behavior-key-turbo](https://github.com/chelming/zmk-behavior-key-turbo)
-  doesn't fit: one timer shared by every key, one parameter only, no license.
+- macOS repeat is off: its fastest is too slow for the user, and it can't repeat `&uc`
+  keys, since those send a finished sequence on press.
+- **Lists in each layer** (the user, 2026-12-24, over a behavior around each binding), in
+  repeats per second. So it's part of the Hall module, not one of its own: a keymap can
+  only have one binding with extra properties.
+- A repeat runs the key's whole binding again with the modifiers held by then: `Ł`, then
+  `ł` without Shift, then `l` without Option (the user). So l repeats too.
+- One number per key, at full depth, the rest in proportion to depth (the user).
+  Backspace, Delete and arrows: 67 on a plain hold, so 27 at the actuation point.
+  Everything else: off (unicode keys worked at 17, tap then hold, but the user doesn't
+  need them).
+- `default-repeat-per-second` is for all keys that type, off here. It leaves modifiers,
+  mouse buttons and layer keys alone: a repeat would let go of them.
+- `&amv`/`&asc` take their speed from the same list, and only the direction from their
+  parameter. They keep their own curve, the square of depth.
+- Home-row mods: a repeat hands the key back to the hold-tap with the time it was really
+  pressed, so it counts as a quick tap and comes out at once.
+- `&uc` sends its digits through ZMK's queue (at once here, 25 ms per character with its default delays), so a repeat waits
+  until that's empty.
+- Bluetooth to the Mac takes about 250-260 messages per second, on the nRF52 and the
+  nRF54 alike (`./build.sh rate`, 2026-12-24), in groups about every 15 ms. 200 per second
+  all arrived. A repeat is two messages, so the limit of 100 repeats per second fits; a
+  Polish letter is 10, so at most about 25 of those per second.
+- In the recording, none of the 141 doubles would have repeated by accident at 200 ms.
+- Checked with ZMK in QEMU (`qemu_cortex_m3`): `Ł` to `l`, home-row letters and Shift,
+  Delete to Backspace, a letter typed during Backspace, arrows with SOCD's order, Shift
+  added to a repeating arrow, a layer change.
 
 ## 5. Later
 
 - Move the scan, `hall_keys`, analog mouse, recalibration and simulator into
   their own module once 1-3 have settled, with `docs/` and what `thirzy/README.md`
-  says about them. Repeat stays separate.
+  says about them. Key repeat goes along.
 - Different actions at different depths (home-row mods): worth exploring, last.

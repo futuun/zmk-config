@@ -20,6 +20,7 @@
 #include <zephyr/sys/util.h>
 
 #include <thirzy/analog_mouse.h>
+#include <thirzy/analog_speed.h>
 #include <thirzy/hall_matrix.h>
 
 LOG_MODULE_REGISTER(thirzy_mouse, CONFIG_THIRZY_LOG_LEVEL);
@@ -54,7 +55,6 @@ BUILD_ASSERT(!DT_NODE_HAS_PROP(NODE, boost_ms) && !DT_NODE_HAS_PROP(NODE, boost_
 #define BOOST_DEPTH (10 * DT_PROP_OR(NODE, boost_depth_percent, 90))
 
 #define MAX_HELD 8
-#define MAX_SPEED_KEYS 4
 /* Relative input codes are small: REL_X 0, REL_Y 1, REL_HWHEEL 6, REL_WHEEL 8 */
 #define CODES 16
 
@@ -66,18 +66,10 @@ struct held {
     bool used;
 };
 
-struct speed_key {
-    uint32_t position;
-    uint16_t percent;
-};
-
 static const struct device *const mouse = DEVICE_DT_INST_GET(0);
 
 static struct k_spinlock lock;
 static struct held held[MAX_HELD];
-/* Speed keys held, in the order they went down: the last one sets the speed */
-static struct speed_key speed_keys[MAX_SPEED_KEYS];
-static int speed_count;
 /* Movement not sent yet (under one unit), per input code */
 static float pending[CODES];
 static int64_t last_tick;
@@ -103,11 +95,11 @@ static void tick(struct k_work *work) {
     int32_t out[CODES] = {0};
     int last_code = -1;
     bool moving = false;
+    float scale = thirzy_analog_speed_percent() / 100.0f;
 
     K_SPINLOCK(&lock) {
         int64_t now = k_uptime_get();
         float dt = (now - last_tick) / 1000.0f;
-        float scale = speed_count ? speed_keys[speed_count - 1].percent / 100.0f : 1.0f;
 
         last_tick = now;
 
@@ -198,27 +190,6 @@ void thirzy_analog_mouse_press(uint32_t position, uint16_t x_code, uint16_t y_co
         LOG_WRN("More than %d mouse keys held", MAX_HELD);
     } else if (start) {
         k_work_reschedule(&tick_work, K_NO_WAIT);
-    }
-}
-
-void thirzy_analog_mouse_speed_press(uint32_t position, uint16_t percent) {
-    K_SPINLOCK(&lock) {
-        if (speed_count < MAX_SPEED_KEYS) {
-            speed_keys[speed_count++] = (struct speed_key){position, percent};
-        }
-    }
-}
-
-void thirzy_analog_mouse_speed_release(uint32_t position) {
-    K_SPINLOCK(&lock) {
-        for (int i = 0; i < speed_count; i++) {
-            if (speed_keys[i].position == position) {
-                memmove(&speed_keys[i], &speed_keys[i + 1],
-                        (speed_count - i - 1) * sizeof(speed_keys[0]));
-                speed_count--;
-                break;
-            }
-        }
     }
 }
 

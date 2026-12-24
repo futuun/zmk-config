@@ -103,6 +103,29 @@ properties:
       percent of its travel, unless its layer sets another one. 0 is off. See
       docs/key-feel.md.
 
+  default-repeat-per-second:
+    type: int
+    default: 0
+    description: |
+      repeat-per-second for keys without their own, if they type something.
+      0 is off.
+
+  default-repeat-after-tap:
+    type: boolean
+    description: Keys without their own repeat-after-tap need the tap.
+
+  repeat-delay-ms:
+    type: int
+    default: 200
+    description: How long a key is held before it repeats.
+
+  repeat-tap-ms:
+    type: int
+    default: 175
+    description: |
+      For keys with repeat-after-tap: the longest time between the two
+      presses. At most the quick-tap-ms of a hold-tap that repeats.
+
   default-socd-mode:
     type: string
     default: "last-wins"

@@ -16,18 +16,26 @@
 
 #include <thirzy/analog_mouse.h>
 
+#include "key_lists.h"
+
 struct behavior_analog_mouse_config {
     uint16_t x_code;
     uint16_t y_code;
 };
+
+/* The parameter only gives the direction */
+static int direction(int16_t value) { return (value > 0) - (value < 0); }
 
 static int on_pressed(struct zmk_behavior_binding *binding,
                       struct zmk_behavior_binding_event event) {
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
     const struct behavior_analog_mouse_config *cfg = dev->config;
 
+    int speed = thirzy_key_lists_mouse_speed(event.position);
+
     thirzy_analog_mouse_press(event.position, cfg->x_code, cfg->y_code,
-                              MOVE_X_DECODE(binding->param1), MOVE_Y_DECODE(binding->param1));
+                              speed * direction(MOVE_X_DECODE(binding->param1)),
+                              speed * direction(MOVE_Y_DECODE(binding->param1)));
     return ZMK_BEHAVIOR_OPAQUE;
 }
 

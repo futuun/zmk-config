@@ -11,8 +11,11 @@ compatible: "thirzy,analog-mouse"
 properties:
   period-ms:
     type: int
-    default: 10
-    description: How often movement goes out while a key is held.
+    default: 5
+    description: |
+      How often movement goes out while a key is held. Macs take Bluetooth
+      messages every 15 ms, about 250 per second at most. 5 ms puts 3 in each,
+      so the cursor moves evenly; 10 ms would put 1 in some and 2 in others.
 
   start-depth-percent:
     type: int

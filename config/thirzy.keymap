@@ -40,20 +40,6 @@
                             3796000 3883000 3996000 4079000 4190000>;
 };
 
-// Mouse keys (FUNCTION layer): speeds at full depth, in units per second.
-// Slower near the actuation point (thirzy/dts/bindings/input/thirzy,analog-mouse.yaml).
-// &aspd N (W F P on FUNCTION): hold for N percent of that speed
-#define AMV_MAX 1200
-#define ASC_MAX 25
-#define AMV_UP    MOVE_Y(-AMV_MAX)
-#define AMV_DOWN  MOVE_Y(AMV_MAX)
-#define AMV_LEFT  MOVE_X(-AMV_MAX)
-#define AMV_RIGHT MOVE_X(AMV_MAX)
-#define ASC_UP    MOVE_Y(ASC_MAX)
-#define ASC_DOWN  MOVE_Y(-ASC_MAX)
-#define ASC_LEFT  MOVE_X(-ASC_MAX)
-#define ASC_RIGHT MOVE_X(ASC_MAX)
-
 // Key positions:
 //    0  1  2  3  4      5  6  7  8  9
 //   10 11 12 13 14     15 16 17 18 19
@@ -228,6 +214,13 @@
                 &pl_z          &pl_x       &pl_c         &kp D        &kp V     &kp K   &kp H          &lte          &gte        &kp FSLH
                                            &ack          &to 1        &blank    &erase  &to 2          &quote
             >;
+
+            repeat-per-second = <
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                       _  _  _    67  _  _
+            >;
         };
 
         sym {
@@ -239,14 +232,21 @@
                 &money        &elec        &kp BSLH     &kp MINUS     &kp LBKT    &kp RBKT &neq          &arrows      &dims        &math
                                            &ack         &to 0         &blank      &erase   &to 2         &quote
             >;
+
+            repeat-per-second = <
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                       _  _  _    67  _  _
+            >;
         };
 
         fn {
             display-name = "FUNCTION";
 
             bindings = <
-                &to 4     &aspd 10  &aspd 25  &aspd 200 &kp C_VOL_UP    &kp C_NEXT &asc ASC_RIGHT &asc ASC_UP   &asc ASC_DOWN &asc ASC_LEFT
-                &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &amv AMV_LEFT  &amv AMV_DOWN &amv AMV_UP   &amv AMV_RIGHT
+                &to 4     &aspd 10  &aspd 25  &aspd 200 &kp C_VOL_UP    &kp C_NEXT &asc SCRL_RIGHT &asc SCRL_UP   &asc SCRL_DOWN &asc SCRL_LEFT
+                &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &amv MOVE_LEFT  &amv MOVE_DOWN &amv MOVE_UP   &amv MOVE_RIGHT
                 &kp LCTRL &kp LALT  &kp LGUI  &kp LSHFT &kp C_MUTE      &kp C_PREV &kp LEFT       &kp DOWN      &kp UP        &kp RIGHT
                                     &ack      &to 0     &blank          &erase     &to 0          &quote
             >;
@@ -272,6 +272,13 @@
                 _ _ _ _ _    _ 5 6 6 5
                     _ _ _    _ _ _
             >;
+            // Scroll, mouse, arrows. Hold &aspd N for N percent of these speeds
+            repeat-per-second = <
+                _ _ _ _ _    _   25   25   25   25
+                _ _ _ _ _    _ 1200 1200 1200 1200
+                _ _ _ _ _    _   67   67   67   67
+                    _ _ _   67    _    _
+            >;
         };
 
         monkey {
@@ -282,6 +289,13 @@
                 &kp A  &kp R  &kp S  &kp T  &kp G     &kp M  &kp N  &kp E      &kp I    &kp O
                 &kp Z  &kp X  &kp C  &kp D  &kp V     &kp K  &kp H  &kp COMMA  &kp DOT  &kp FSLH
                               &ack   &to 0  &blank    &erase &to 0  &quote
+            >;
+
+            repeat-per-second = <
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                 _  _  _  _  _     _  _  _  _  _
+                       _  _  _    67  _  _
             >;
         };
 

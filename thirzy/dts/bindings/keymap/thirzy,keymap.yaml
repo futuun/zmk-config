@@ -26,3 +26,15 @@ child-binding:
       description: |
         Keys with the same number are opposites: with both down, only one
         counts. The kscan's socd settings say which. 0 or _ is none.
+    repeat-per-second:
+      type: array
+      description: |
+        How often each key repeats while it's held all the way down, less in
+        proportion to depth. For mouse and scroll keys, their speed in units
+        per second. 0 is off, _ is default-repeat-per-second. See
+        docs/key-repeat.md.
+    repeat-after-tap:
+      type: array
+      description: |
+        1 for keys that only repeat when tapped and then held. Hold-taps
+        always need it.

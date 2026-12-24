@@ -146,7 +146,7 @@
         aspd: aspd {
             compatible = "thirzy,behavior-analog-speed";
             #binding-cells = <1>;
-            display-name = "Analog mouse speed";
+            display-name = "Analog speed";
         };
 
         /* Not for the keymap: tells the left half which layers are active */

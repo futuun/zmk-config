@@ -13,12 +13,15 @@
 #   ./build.sh strokes  logs every scan of the keys being pressed, for tuning
 #                       rapid trigger, as *_strokes.uf2. The log holds
 #                       everything you type
+#   ./build.sh rate     the right half, sending mouse reports at rising rates to
+#                       measure Bluetooth, as *_rate.uf2. Count them with
+#                       thirzy/tests/report_rate/listen.swift
 #   ./build.sh wipe     both halves that erase their settings (pairings,
 #                       calibration) at every boot, as *_wipe.uf2. Flash,
 #                       let them boot once, then flash the normal firmware.
 #                       Unlike settings_reset they keep the keymap, so the
 #                       bootloader keys still work with the case closed.
-#   ./build.sh nrf54 [debug|sweep|strokes|wipe]
+#   ./build.sh nrf54 [debug|sweep|strokes|rate|wipe]
 #                       the same for the keyboard with XIAO nRF54LM20As.
 #                       Flash with ./flash.sh nrf54; its logs come over the
 #                       USB ports too, at 115200 baud
@@ -88,6 +91,12 @@ case "${1-}" in
             -DCONFIG_ZMK_LOGGING_MINIMAL=y
         )
         ;;
+    rate)
+        TARGETS=(thirzy_right)
+        SUFFIX=_rate
+        SNIPPETS=()
+        EXTRA_CONFIG=(-DCONFIG_THIRZY_REPORT_RATE_TEST=y)
+        ;;
     wipe)
         TARGETS=(thirzy_left thirzy_right)
         SUFFIX=_wipe
@@ -95,14 +104,14 @@ case "${1-}" in
         EXTRA_CONFIG=(-DCONFIG_ZMK_SETTINGS_RESET_ON_START=y)
         ;;
     *)
-        echo "usage: $0 [nrf54] [debug|sweep|strokes|wipe]" >&2
+        echo "usage: $0 [nrf54] [debug|sweep|strokes|rate|wipe]" >&2
         exit 1
         ;;
 esac
 
 if [[ -n $NRF54 ]]; then
     BOARD=xiao_nrf54lm20a/nrf54lm20a/cpuapp
-    TARGETS=(thirzy_left thirzy_right)
+    [[ -n $SUFFIX ]] || TARGETS=(thirzy_left thirzy_right)
     SUFFIX=_nrf54$SUFFIX
     # Logs go to the serial port, so they need no USB snippet
     if [[ ${#SNIPPETS[@]} -gt 0 ]]; then

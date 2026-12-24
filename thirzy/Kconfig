@@ -90,6 +90,12 @@ config THIRZY_KEY_LISTS
     depends on DT_HAS_THIRZY_BEHAVIOR_LAYERS_ENABLED
     depends on KSCAN_HALL_MATRIX
 
+config THIRZY_KEY_REPEAT
+    bool
+    default y
+    depends on THIRZY_KEY_LISTS
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
+
 config THIRZY_ANALOG_MOUSE
     bool
     default y
@@ -100,13 +106,17 @@ config THIRZY_BEHAVIOR_ANALOG_MOUSE
     bool
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_MOUSE_ENABLED
-    depends on THIRZY_ANALOG_MOUSE
+    depends on THIRZY_ANALOG_MOUSE && THIRZY_KEY_LISTS
 
 config THIRZY_BEHAVIOR_ANALOG_SPEED
     bool
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_SPEED_ENABLED
-    depends on THIRZY_ANALOG_MOUSE
+
+config THIRZY_REPORT_RATE_TEST
+    bool "Send mouse reports at rising rates, to measure Bluetooth"
+    depends on ZMK_BLE && ZMK_POINTING
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
 
 config THIRZY_INDICATOR
     bool "Status light on an RGB LED (the XIAO's own)"
