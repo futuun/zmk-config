@@ -12,6 +12,7 @@
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/pointing.h>
 #include <dt-bindings/thirzy/keymap.h>
+#include <dt-bindings/thirzy/view_3d.h>
 
 // Key feel, both halves, in percent of each key's travel (57 is 2.0 mm of
 // 3.5); see thirzy/dts/bindings/kscan/thirzy,kscan-hall-matrix.yaml for the rest.
@@ -24,7 +25,7 @@
     // Opposite keys held together, by their number in a layer's socd-pair
     default-socd-mode = "last-wins";
     socd-deepest-pairs = <1 2>;      // scroll
-    socd-decelerating-pairs = <3 4>; // mouse
+    socd-decelerating-pairs = <3 4 7 8 9 10>; // mouse and 3D
 };
 
 &analog_mouse {
@@ -248,7 +249,7 @@
                 &to 4     &aspd 10  &aspd 25  &aspd 200 &kp C_VOL_UP    &kp C_NEXT &asc SCRL_RIGHT &asc SCRL_UP   &asc SCRL_DOWN &asc SCRL_LEFT
                 &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &amv MOVE_LEFT  &amv MOVE_DOWN &amv MOVE_UP   &amv MOVE_RIGHT
                 &kp LCTRL &kp LALT  &kp LGUI  &kp LSHFT &kp C_MUTE      &kp C_PREV &kp LEFT       &kp DOWN      &kp UP        &kp RIGHT
-                                    &ack      &to 0     &blank          &erase     &to 0          &quote
+                                    &ack      &to 0     &to 5           &erase     &to 0          &quote
             >;
 
             // The mouse and scroll keys at 0: as shallow as noise allows
@@ -312,6 +313,44 @@
                 &none       &none  &none  &none  &sys_reset     &sys_reset   &none  &none  &none  &none
                 &none       &none  &none  &none  &recal         &none        &none  &none  &none  &none
                                    &none  &to 0  &none          &none        &to 0  &none
+            >;
+        };
+
+        // From FUNCTION, for CAD (thirzy/docs/3d-mouse.md): roll and zoom,
+        // orbit, pan. &a3b 0 fits the view, &a3b 1 goes to the home view
+        three_d {
+            display-name = "3D";
+
+            bindings = <
+                &trans &trans &trans &trans &trans    &a3b 0 &a3z ROLL_LEFT  &a3z ZOOM_IN    &a3z ZOOM_OUT &a3z ROLL_RIGHT
+                &trans &trans &trans &trans &trans    &a3b 1 &a3o ORBIT_LEFT &a3o ORBIT_DOWN &a3o ORBIT_UP &a3o ORBIT_RIGHT
+                &trans &trans &trans &trans &trans    &trans &a3p PAN_LEFT   &a3p PAN_DOWN   &a3p PAN_UP   &a3p PAN_RIGHT
+                              &trans &trans &trans    &trans &trans &trans
+            >;
+
+            actuation-percent = <
+                _ _ _ _ _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
+                    _ _ _    _ _ _
+            >;
+            rapid-trigger-percent = <
+                _ _ _ _ _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
+                    _ _ _    _ _ _
+            >;
+            socd-pair = <
+                _ _ _ _ _    _ 7 8 8 7
+                _ _ _ _ _    _ 3 4 4 3
+                _ _ _ _ _    _ 9 10 10 9
+                    _ _ _    _ _ _
+            >;
+            repeat-per-second = <
+                _ _ _ _ _    _ 1000 4000 4000 1000
+                _ _ _ _ _    _ 2000 2000 2000 2000
+                _ _ _ _ _    _ 5000 5000 5000 5000
+                    _ _ _    _    _    _
             >;
         };
     };

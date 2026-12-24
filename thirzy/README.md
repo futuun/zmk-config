@@ -36,6 +36,7 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 |---|---|
 | `docs/key-feel.md` | Actuation, rapid trigger and SOCD: settings for every key and per layer |
 | `docs/key-repeat.md` | Speed of key repeat, mouse and scrolling: settings for every key and per layer |
+| `docs/3d-mouse.md` | Moving a 3D view in CAD with the keys |
 | `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |

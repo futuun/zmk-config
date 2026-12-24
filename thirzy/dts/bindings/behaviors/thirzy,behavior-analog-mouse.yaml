@@ -15,6 +15,11 @@ compatible: "thirzy,behavior-analog-mouse"
 include: one_param.yaml
 
 properties:
+  analog-mouse:
+    type: phandle
+    required: true
+    description: The thirzy,analog-mouse that sends the movement.
+
   x-input-code:
     type: int
     required: true

@@ -6,6 +6,8 @@ manifest:
       url-base: https://github.com/zephyrproject-rtos
     - name: urob
       url-base: https://github.com/urob
+    - name: badjeff
+      url-base: https://github.com/badjeff
   projects:
     - name: zmk
       remote: zmkfirmware
@@ -30,5 +32,8 @@ manifest:
     - name: zmk-unicode
       remote: urob
       revision: a1ee16236de5f912a57cd4fe619b0d63b94ea9e5
+    - name: zmk-hid-joystick
+      remote: badjeff
+      revision: 5aac5c22848c562a50c38ce0cac133ae4f011efb
   self:
     path: config

@@ -8,6 +8,7 @@
 /zephyr/
 modules/
 zmk-unicode/
+/zmk-hid-joystick/
 # Kyria's trackpoint driver: out of west.yml, still on disk
 kb_zmk_ps2_mouse_trackpoint_driver/
 

@@ -19,6 +19,7 @@
 #include "key_lists.h"
 
 struct behavior_analog_mouse_config {
+    const struct device *mouse;
     uint16_t x_code;
     uint16_t y_code;
 };
@@ -33,7 +34,7 @@ static int on_pressed(struct zmk_behavior_binding *binding,
 
     int speed = thirzy_key_lists_mouse_speed(event.position);
 
-    thirzy_analog_mouse_press(event.position, cfg->x_code, cfg->y_code,
+    thirzy_analog_mouse_press(cfg->mouse, event.position, cfg->x_code, cfg->y_code,
                               speed * direction(MOVE_X_DECODE(binding->param1)),
                               speed * direction(MOVE_Y_DECODE(binding->param1)));
     return ZMK_BEHAVIOR_OPAQUE;
@@ -41,7 +42,10 @@ static int on_pressed(struct zmk_behavior_binding *binding,
 
 static int on_released(struct zmk_behavior_binding *binding,
                        struct zmk_behavior_binding_event event) {
-    thirzy_analog_mouse_release(event.position);
+    const struct behavior_analog_mouse_config *cfg =
+        zmk_behavior_get_binding(binding->behavior_dev)->config;
+
+    thirzy_analog_mouse_release(cfg->mouse, event.position);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
@@ -53,6 +57,7 @@ static const struct behavior_driver_api behavior_analog_mouse_api = {
 
 #define ANALOG_MOUSE_INST(n)                                                                       \
     static const struct behavior_analog_mouse_config behavior_analog_mouse_config_##n = {          \
+        .mouse = DEVICE_DT_GET(DT_INST_PHANDLE(n, analog_mouse)),                                  \
         .x_code = DT_INST_PROP(n, x_input_code),                                                   \
         .y_code = DT_INST_PROP(n, y_input_code),                                                   \
     };                                                                                             \

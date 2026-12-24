@@ -1,7 +1,7 @@
 /*
- * Analog mouse: while a key bound to &amv or &asc is held, moves the cursor or
- * scrolls, faster the deeper the key is pressed. The movement comes out as
- * input events of this device. Only the right half (the central) listens:
+ * Analog mouse: while one of its keys is held, moves the cursor, scrolls or
+ * moves a 3D view, faster the deeper the key is pressed. The movement comes out
+ * as input events of this device. Only the right half (the central) listens:
  * nothing carries the left half's movement over.
  *
  * SPDX-License-Identifier: MIT
@@ -25,35 +25,6 @@
 
 LOG_MODULE_REGISTER(thirzy_mouse, CONFIG_THIRZY_LOG_LEVEL);
 
-BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one analog mouse is supported");
-
-#define NODE DT_DRV_INST(0)
-
-#define PERIOD_MS DT_PROP(NODE, period_ms)
-/* Depths in tenths of a percent of the travel */
-#define START (10 * DT_PROP(NODE, start_depth_percent))
-#define FULL (10 * DT_PROP(NODE, full_speed_depth_percent))
-#define MIN_SHARE (DT_PROP(NODE, min_speed_percent) / 100.0f)
-
-BUILD_ASSERT(FULL > START && FULL <= 1000,
-             "full-speed-depth-percent must be deeper than start-depth-percent, and at most 100");
-
-/* The full-depth boost: off unless boost-percent is set */
-#if DT_NODE_HAS_PROP(NODE, boost_percent)
-BUILD_ASSERT(DT_NODE_HAS_PROP(NODE, boost_ms) && DT_PROP_OR(NODE, boost_ms, 0) > 0,
-             "boost-percent needs boost-ms");
-BUILD_ASSERT(DT_PROP(NODE, boost_percent) > 100,
-             "boost-percent must be above 100; leave it out for no boost");
-#define BOOST (DT_PROP(NODE, boost_percent) / 100.0f)
-#define BOOST_S (DT_PROP_OR(NODE, boost_ms, 1) / 1000.0f)
-#else
-BUILD_ASSERT(!DT_NODE_HAS_PROP(NODE, boost_ms) && !DT_NODE_HAS_PROP(NODE, boost_depth_percent),
-             "boost-ms and boost-depth-percent need boost-percent");
-#define BOOST 1.0f
-#define BOOST_S 1.0f
-#endif
-#define BOOST_DEPTH (10 * DT_PROP_OR(NODE, boost_depth_percent, 90))
-
 #define MAX_HELD 8
 /* Relative input codes are small: REL_X 0, REL_Y 1, REL_HWHEEL 6, REL_WHEEL 8 */
 #define CODES 16
@@ -66,45 +37,59 @@ struct held {
     bool used;
 };
 
-static const struct device *const mouse = DEVICE_DT_INST_GET(0);
+struct mouse_config {
+    int period_ms;
+    /* Depths in tenths of a percent of the travel */
+    int start;
+    int full;
+    int boost_depth;
+    float min_share;
+    /* 1 for no boost */
+    float boost;
+    float boost_s;
+};
 
-static struct k_spinlock lock;
-static struct held held[MAX_HELD];
-/* Movement not sent yet (under one unit), per input code */
-static float pending[CODES];
-static int64_t last_tick;
+struct mouse_data {
+    const struct device *dev;
+    struct k_work_delayable tick_work;
+    struct k_spinlock lock;
+    struct held held[MAX_HELD];
+    /* Movement not sent yet (under one unit), per input code */
+    float pending[CODES];
+    int64_t last_tick;
+};
 
-static void tick(struct k_work *work);
-static K_WORK_DELAYABLE_DEFINE(tick_work, tick);
+/* Share of full speed: min_share at start, rising with the square of depth to 1 at full */
+static float speed_share(const struct mouse_config *cfg, int depth) {
+    float t = CLAMP((float)(depth - cfg->start) / (cfg->full - cfg->start), 0.0f, 1.0f);
 
-/* Share of full speed: MIN_SHARE at START, rising with the square of depth to 1 at FULL */
-static float speed_share(int depth) {
-    float t = CLAMP((float)(depth - START) / (FULL - START), 0.0f, 1.0f);
-
-    return MIN_SHARE + (1.0f - MIN_SHARE) * t * t;
+    return cfg->min_share + (1.0f - cfg->min_share) * t * t;
 }
 
-/* Extra speed after deep_s seconds past BOOST_DEPTH: eases in to BOOST over BOOST_S */
-static float boost(float deep_s) {
-    float t = MIN(deep_s / BOOST_S, 1.0f);
+/* Extra speed after deep_s seconds past boost_depth: eases in over boost_s */
+static float boost(const struct mouse_config *cfg, float deep_s) {
+    float t = MIN(deep_s / cfg->boost_s, 1.0f);
 
-    return 1.0f + (BOOST - 1.0f) * t * t;
+    return 1.0f + (cfg->boost - 1.0f) * t * t;
 }
 
 static void tick(struct k_work *work) {
+    struct mouse_data *data =
+        CONTAINER_OF(k_work_delayable_from_work(work), struct mouse_data, tick_work);
+    const struct mouse_config *cfg = data->dev->config;
     int32_t out[CODES] = {0};
     int last_code = -1;
     bool moving = false;
     float scale = thirzy_analog_speed_percent() / 100.0f;
 
-    K_SPINLOCK(&lock) {
+    K_SPINLOCK(&data->lock) {
         int64_t now = k_uptime_get();
-        float dt = (now - last_tick) / 1000.0f;
+        float dt = (now - data->last_tick) / 1000.0f;
 
-        last_tick = now;
+        data->last_tick = now;
 
         for (int i = 0; i < MAX_HELD; i++) {
-            struct held *h = &held[i];
+            struct held *h = &data->held[i];
 
             if (!h->used) {
                 continue;
@@ -117,44 +102,46 @@ static void tick(struct k_work *work) {
                 continue;
             }
 
-            /* Coming up from past BOOST_DEPTH drops the boost at once */
-            h->deep_s = depth >= BOOST_DEPTH ? h->deep_s + dt : 0.0f;
+            /* Coming up from past boost_depth drops the boost at once */
+            h->deep_s = depth >= cfg->boost_depth ? h->deep_s + dt : 0.0f;
 
             float factor = depth == THIRZY_DEPTH_CANCELLED
                                ? 0.0f
-                               : speed_share(depth) * boost(h->deep_s) * scale;
+                               : speed_share(cfg, depth) * boost(cfg, h->deep_s) * scale;
             for (int axis = 0; axis < 2; axis++) {
-                pending[h->code[axis]] += h->speed[axis] * factor * dt;
+                data->pending[h->code[axis]] += h->speed[axis] * factor * dt;
             }
             moving = true;
         }
 
         for (int code = 0; code < CODES; code++) {
-            out[code] = (int32_t)pending[code];
-            pending[code] -= out[code];
+            out[code] = (int32_t)data->pending[code];
+            data->pending[code] -= out[code];
             if (out[code]) {
                 last_code = code;
             }
         }
 
         if (!moving) {
-            memset(pending, 0, sizeof(pending));
+            memset(data->pending, 0, sizeof(data->pending));
         }
     }
 
     for (int code = 0; code <= last_code; code++) {
         if (out[code]) {
-            input_report_rel(mouse, code, out[code], code == last_code, K_NO_WAIT);
+            input_report_rel(data->dev, code, out[code], code == last_code, K_NO_WAIT);
         }
     }
 
     if (moving) {
-        k_work_reschedule(&tick_work, K_MSEC(PERIOD_MS));
+        k_work_reschedule(&data->tick_work, K_MSEC(cfg->period_ms));
     }
 }
 
-void thirzy_analog_mouse_press(uint32_t position, uint16_t x_code, uint16_t y_code, int16_t x,
-                               int16_t y) {
+void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint16_t x_code,
+                               uint16_t y_code, int16_t x, int16_t y) {
+    const struct mouse_config *cfg = dev->config;
+    struct mouse_data *data = dev->data;
     bool added = false;
     bool start = true;
 
@@ -163,15 +150,15 @@ void thirzy_analog_mouse_press(uint32_t position, uint16_t x_code, uint16_t y_co
         return;
     }
 
-    K_SPINLOCK(&lock) {
+    K_SPINLOCK(&data->lock) {
         for (int i = 0; i < MAX_HELD; i++) {
-            if (held[i].used) {
+            if (data->held[i].used) {
                 start = false;
             }
         }
         for (int i = 0; i < MAX_HELD && !added; i++) {
-            if (!held[i].used) {
-                held[i] = (struct held){
+            if (!data->held[i].used) {
+                data->held[i] = (struct held){
                     .position = position,
                     .code = {x_code, y_code},
                     .speed = {x, y},
@@ -182,26 +169,64 @@ void thirzy_analog_mouse_press(uint32_t position, uint16_t x_code, uint16_t y_co
         }
         if (added && start) {
             /* The first update moves right away, by one period's worth */
-            last_tick = k_uptime_get() - PERIOD_MS;
+            data->last_tick = k_uptime_get() - cfg->period_ms;
         }
     }
 
     if (!added) {
         LOG_WRN("More than %d mouse keys held", MAX_HELD);
     } else if (start) {
-        k_work_reschedule(&tick_work, K_NO_WAIT);
+        k_work_reschedule(&data->tick_work, K_NO_WAIT);
     }
 }
 
-void thirzy_analog_mouse_release(uint32_t position) {
-    K_SPINLOCK(&lock) {
+void thirzy_analog_mouse_release(const struct device *dev, uint32_t position) {
+    struct mouse_data *data = dev->data;
+
+    K_SPINLOCK(&data->lock) {
         for (int i = 0; i < MAX_HELD; i++) {
-            if (held[i].used && held[i].position == position) {
-                held[i].used = false;
+            if (data->held[i].used && data->held[i].position == position) {
+                data->held[i].used = false;
             }
         }
     }
 }
 
-DEVICE_DT_INST_DEFINE(0, NULL, NULL, NULL, NULL, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE,
-                      NULL);
+static int init(const struct device *dev) {
+    struct mouse_data *data = dev->data;
+
+    data->dev = dev;
+    k_work_init_delayable(&data->tick_work, tick);
+    return 0;
+}
+
+#define HAS_BOOST(n) DT_INST_NODE_HAS_PROP(n, boost_percent)
+
+#define ANALOG_MOUSE(n)                                                                            \
+    BUILD_ASSERT(DT_INST_PROP(n, full_speed_depth_percent) >                                       \
+                         DT_INST_PROP(n, start_depth_percent) &&                                   \
+                     DT_INST_PROP(n, full_speed_depth_percent) <= 100,                             \
+                 "full-speed-depth-percent must be deeper than start-depth-percent, "              \
+                 "and at most 100");                                                               \
+    BUILD_ASSERT(!HAS_BOOST(n) || DT_INST_PROP_OR(n, boost_ms, 0) > 0,                             \
+                 "boost-percent needs boost-ms");                                                  \
+    BUILD_ASSERT(DT_INST_PROP_OR(n, boost_percent, 101) > 100,                                     \
+                 "boost-percent must be above 100; leave it out for no boost");                    \
+    BUILD_ASSERT(HAS_BOOST(n) || (!DT_INST_NODE_HAS_PROP(n, boost_ms) &&                           \
+                                  !DT_INST_NODE_HAS_PROP(n, boost_depth_percent)),                 \
+                 "boost-ms and boost-depth-percent need boost-percent");                           \
+    static const struct mouse_config config_##n = {                                                \
+        .period_ms = DT_INST_PROP(n, period_ms),                                                   \
+        .start = 10 * DT_INST_PROP(n, start_depth_percent),                                        \
+        .full = 10 * DT_INST_PROP(n, full_speed_depth_percent),                                    \
+        .boost_depth = 10 * DT_INST_PROP_OR(n, boost_depth_percent, 90),                           \
+        .min_share = DT_INST_PROP(n, min_speed_percent) / 100.0f,                                  \
+        .boost = DT_INST_PROP_OR(n, boost_percent, 100) / 100.0f,                                  \
+        .boost_s = DT_INST_PROP_OR(n, boost_ms, 1000) / 1000.0f,                                   \
+    };                                                                                             \
+    static struct mouse_data data_##n;                                                             \
+    /* Before the behaviors that use it */                                                         \
+    DEVICE_DT_INST_DEFINE(n, init, NULL, &data_##n, &config_##n, POST_KERNEL,                      \
+                          CONFIG_KERNEL_INIT_PRIORITY_OBJECTS, NULL);
+
+DT_INST_FOREACH_STATUS_OKAY(ANALOG_MOUSE)

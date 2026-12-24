@@ -27,4 +27,32 @@
         compatible = "zmk,input-listener";
         device = <&analog_mouse>;
     };
+
+    /* The 3D mouse is a joystick of its own next to the keyboard */
+    joysticks {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        joystick@0 {
+            compatible = "zmk,hid-joystick";
+            reg = <0>;
+        };
+    };
+
+    to_joystick: to_joystick {
+        compatible = "zmk,input-processor-fwd-to-hid-joystick";
+        #input-processor-cells = <0>;
+    };
+
+    analog_3d_listener {
+        compatible = "zmk,input-listener";
+        device = <&analog_3d>;
+        input-processors = <&to_joystick>;
+    };
+
+    a3b_listener {
+        compatible = "zmk,input-listener";
+        device = <&a3b>;
+        input-processors = <&to_joystick>;
+    };
 };

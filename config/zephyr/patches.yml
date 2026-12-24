@@ -34,3 +34,11 @@ patches:
     email: noreply@anthropic.com
     date: 2026-12-22
     apply-command: git am --no-gpg-sign --quiet
+  # Boards without USB (the nRF54 XIAO) fail to link without it
+  - path: zmk-hid-joystick/no-usb.patch
+    sha256sum: f4de148f3c01884d33cea7db8cc93d0fba6fb7d422561fcf0c00fdadb1f48c99
+    module: zmk-hid-joystick
+    author: Claude
+    email: noreply@anthropic.com
+    date: 2026-12-24
+    apply-command: git am --no-gpg-sign --quiet

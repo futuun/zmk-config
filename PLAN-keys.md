@@ -29,6 +29,10 @@ a module of its own (step 6), and they move with it (the user, 2026-12-24).
   `&aspd` for key repeat too.
 - **Rapid trigger on held keys is built, not tried yet**: `rapid-trigger-always` per key,
   `default-rapid-trigger-always` for all, off in the user's keymap.
+- **Step 5, the 3D mouse, works in Fusion** with badjeff's add-in, over Bluetooth on the nRF54
+  (the user, 2026-12-24). `&to 5` on FUNCTION opens its layer. A hold-tap there (`&mo 5`
+  after 200 ms, or space) never opened it on the keyboard, though it did in QEMU. The cause
+  wasn't found; one guess is rapid trigger letting go within the 200 ms.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -147,7 +151,9 @@ keymap {
 
 ## 5. 3D mouse and gamepad
 
-The user wants to steer CAD with key depth. Looked into on 2026-12-24, nothing built.
+The user wants to steer CAD with key depth. How to use it: `thirzy/docs/3d-mouse.md`.
+`analog_mouse.c` runs twice, for the mouse and for the 3D axes. Checked in QEMU: speeds,
+two axes at once, `&aspd`.
 
 - **Base: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
   user's pick). Six axes and 16 buttons as a joystick or a multi-axis controller, next to
@@ -156,7 +162,8 @@ The user wants to steer CAD with key depth. Looked into on 2026-12-24, nothing b
   - Send the depths as `INPUT_EV_REL`: it reads `INPUT_EV_ABS` but never sends them on.
   - His Fusion add-in and Blender extension read such a device, and so does SolidCraft.
     His web page shows the axes through the browser's gamepad API.
-  - The repo has no license: ask him before the public module depends on it.
+  - MIT in its sources, but its Kconfig has a Nordic header (Nordic chips only).
+  - Patched to build without USB, which the nRF54 needs. Could go upstream.
 - **Other way: pretend to be a 3Dconnexion SpaceMouse**, for apps that only take their
   driver. [Luix333/zmk-spacemouse](https://github.com/Luix333/zmk-spacemouse) (MIT) does it,
   its Bluetooth part untested. The whole keyboard would take on 3Dconnexion's ids, so only
@@ -164,15 +171,16 @@ The user wants to steer CAD with key depth. Looked into on 2026-12-24, nothing b
 - An axis is two keys, the depth of one minus the other's, like decelerating SOCD. Six axes
   are 12 keys. All on the right half: the left one's depths don't reach it.
 - One message every 15 ms is enough, and Bluetooth has room for it.
-- First test: does macOS take a second HID service from this keyboard? Pair again, since
-  Macs remember a keyboard's services.
-- Open: which CAD app.
+- macOS takes the joystick as a second device next to the keyboard, once paired again.
 
 ## 6. Its own module
 
 - Move the scan, `hall_keys`, analog mouse, recalibration and simulator into
   their own module, with `docs/` and what `thirzy/README.md` says about them. Key repeat
   goes along.
+- Make its parts optional (the user): the scan with actuation, rapid trigger and SOCD always
+  in, and key repeat, mouse and 3D mouse each with a switch. Key repeat is the one that can't
+  be left out today. It's for clarity, not size: all of it is under 20 kB.
 
 ## 7. Home-row mods by depth or speed
 
