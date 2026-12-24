@@ -1,7 +1,8 @@
 # Key feel
 
 How deep a key has to go before it presses, and how far it has to come up before
-it can press again, for every key and per layer. All of it goes in the keymap.
+it can press again, for every key and per layer. Also which keys are opposites. All of it
+goes in the keymap.
 
 Depths are in percent of each key's own travel: 0 is at rest, 100 is pressed all
 the way down. The firmware measures both ends for every key, so 40 is the same
@@ -15,14 +16,17 @@ early, at about 36% instead of 40%.
 ```dts
 &kscan0 {
     default-actuation-percent = <40>;
-    release-hysteresis-percent = <6>;
     default-rapid-trigger-percent = <10>;
 };
 ```
 
-With these, a key presses at 40% on its way down, stays pressed on its way back
-up, and releases at 34% (40 − 6). The gap keeps a key held near 40% from
-flickering. Without these lines, it's 57 and 6, and rapid trigger is off.
+With these, a key presses at 40%. Without them, it's 57% and rapid trigger is off.
+
+A key releases a little above where it pressed, so a finger held right there can't
+make it flicker. The firmware sets that gap itself, to 12 times the noise it measures
+on each key. On the Thirzy a key that presses at 40% releases at about 35%. A key set
+shallower than about 20% has less room for the gap, and can flicker if you hold it
+right at its press point.
 
 ## Rapid trigger
 
@@ -32,12 +36,12 @@ come up 10% of its travel, and presses again once it has gone down 10% from wher
 you turned around. `0` turns it off.
 
 - A lower number needs less movement, but a bouncing finger can then type a letter
-  twice. The firmware never goes below 12 times the key's own noise: on the Thirzy
-  that's about 5% for a key pressed to 40%, and 2% at 80%.
+  twice. The firmware never goes below that same gap: on the Thirzy it's about 5% for
+  a key pressed to 40%, and 2% at 80%.
 - The first press still happens at the actuation depth, and a key never presses
   again above that depth.
 - It only works for the first 200 ms after each press. After that the key counts as
-  held and releases at its normal point (34% above), so easing off doesn't let go of
+  held and releases at its normal point (about 35% above), so easing off doesn't let go of
   Shift.
 - Turn it off for mouse keys: there, coming up means slowing down.
 
@@ -62,12 +66,17 @@ you turned around. `0` turns it off.
                 _ _ _ _ _     _  _  _  _ _
                 ...
             >;
+            socd-pair = <
+                _ _ _ _ _     1  2  2  1 _
+                _ _ _ _ _     _  _  _  _ _
+                ...
+            >;
         };
     };
 };
 ```
 
-`"thirzy,keymap"` has to come first. Both lists are optional, and have one number per
+`"thirzy,keymap"` has to come first. Each list is optional, and has one number per
 key, in the same order as `bindings`. In `actuation-percent`:
 
 - `1` to `99`: presses at that depth.
@@ -77,11 +86,47 @@ key, in the same order as `bindings`. In `actuation-percent`:
 
 In `rapid-trigger-percent`, `0` is off and `1` to `99` is how far the key has to move.
 
-In both, `_` is the default from `&kscan0`, or on a `&trans` key the value of the
-layer below.
+In `socd-pair`, `1` to `99` is the number of the pair, and `0` is none.
+
+In all of them, `_` is the default (from `&kscan0`, no pair for `socd-pair`), or on a
+`&trans` key the value of the layer below.
 
 A layer without a list works like one full of `_`. The build fails if a number is
 missing or out of range.
+
+## Opposite keys (SOCD)
+
+For keys that make no sense together, such as left and right. Give both the same
+number in `socd-pair`. While both are down, only one of them counts. Let it go, and
+the other one takes over again. Different pairs don't affect each other, so diagonals
+work.
+
+Which one counts is set per pair, by its number:
+
+```dts
+&kscan0 {
+    default-socd-mode = "last-wins";
+    socd-deepest-pairs = <1 2>;
+    socd-decelerating-pairs = <3 4>;
+};
+```
+
+- `last-wins`: the last one pressed, however deep. The default.
+- `deepest`: the deepest one. It changes over as you press one deeper than the other.
+- `decelerating`: the deepest one too, but the other one's depth is taken off its own.
+  With left at 60% and right at 45%, left moves the mouse as if it was at 15%. With both
+  equally deep, it stops. Only for mouse and scroll keys: for others it's the same as
+  `deepest`.
+
+`default-socd-mode` is for the pairs that aren't in a list. `socd-last-wins-pairs` is
+there for when the default is another mode. A number means the same pair on every layer,
+so give pairs that need different modes different numbers. Any numbers from 1 to 99 will
+do: they can have gaps, and a mode list can name pairs that no layer uses.
+
+- It works for any binding: arrows, mouse, scrolling or letters.
+- Both keys have to be on the same half of a split keyboard.
+- If the layer changes while both are down, the other one doesn't come back until you
+  press it again.
 
 ## When the layer changes
 

@@ -128,7 +128,9 @@ static void tick(struct k_work *work) {
             /* Coming up from past BOOST_DEPTH drops the boost at once */
             h->deep_s = depth >= BOOST_DEPTH ? h->deep_s + dt : 0.0f;
 
-            float factor = speed_share(depth) * boost(h->deep_s) * scale;
+            float factor = depth == THIRZY_DEPTH_CANCELLED
+                               ? 0.0f
+                               : speed_share(depth) * boost(h->deep_s) * scale;
             for (int axis = 0; axis < 2; axis++) {
                 pending[h->code[axis]] += h->speed[axis] * factor * dt;
             }

@@ -18,7 +18,6 @@
 
 /* The kscan binding's defaults */
 #define ACTUATION_PERCENT 57
-#define HYSTERESIS_PERCENT 6
 #define ZERO_FIELD 2048
 #define RANGE_MIN 450
 #define RANGE_MAX 1200
@@ -34,9 +33,8 @@
 #define MAGNET_UM 7500
 #define REST_FIELD 140.0
 
-/* Where a key should press and release */
+/* Where a key should press */
 #define ACTUATION_UM (TRAVEL_UM * ACTUATION_PERCENT / 100.0)
-#define RELEASE_UM (TRAVEL_UM * (ACTUATION_PERCENT - HYSTERESIS_PERCENT) / 100.0)
 
 /* Rev 1 at rest: 10-19 counts peak to peak over 1000 scans */
 #define NOISE 2.5
@@ -53,6 +51,7 @@ struct sim_key {
 static struct sim_key sim[KEYS];
 static struct hall_key keys[KEYS];
 static struct hall_keys_config config;
+static uint8_t socd_modes[HALL_SOCD_PAIRS];
 static struct hall_keys hk;
 static int64_t now;
 static int scan_ms = 1;
@@ -174,16 +173,16 @@ static void measure_rest(void) {
 }
 
 /* Every key's actuation, as the kscan sets it */
-static void set_actuation(int press, int release) {
+static void set_actuation(int percent) {
     for (int k = 0; k < KEYS; k++) {
-        hall_key_set_actuation(&hk, k, press, release);
+        hall_key_set_actuation(&hk, k, percent);
     }
 }
 
 static void boot(void) {
     memset(keys, 0, sizeof(keys));
     hk.last_change = 0;
-    set_actuation(ACTUATION_PERCENT, ACTUATION_PERCENT - HYSTERESIS_PERCENT);
+    set_actuation(ACTUATION_PERCENT);
     measure_rest();
 }
 
@@ -206,7 +205,9 @@ static void setup(const char *name) {
         .zero_field = ZERO_FIELD,
         .range_min = RANGE_MIN,
         .range_max = RANGE_MAX,
+        .socd_modes = socd_modes,
     };
+    memset(socd_modes, HALL_SOCD_LAST_WINS, sizeof(socd_modes));
     hk = (struct hall_keys){
         .config = &config,
         .keys = keys,
@@ -276,6 +277,14 @@ static int count_events(int k, int from) {
     return n;
 }
 
+/* A stroke moves this far per scan, so a release comes up to this much late */
+#define STEP_UM 60
+
+/* How deep key k really is at its release point */
+static double release_um(int k) {
+    return sim[k].magnet_um * (1 - 1 / cbrt(1 + keys[k].release_at / fabs(sim[k].rest_field)));
+}
+
 /* Learns the range with one keystroke, then measures the next one */
 static void check_learned_keystroke(int k, double tolerance_um) {
     double press, release;
@@ -287,9 +296,9 @@ static void check_learned_keystroke(int k, double tolerance_um) {
     bool found = find(k, from, &press, &release);
     expect(found && fabs(press - ACTUATION_UM) <= tolerance_um,
            "K%d presses at %.0f um (want %.0f +- %.0f)", k + 1, press, ACTUATION_UM, tolerance_um);
-    expect(found && fabs(release - RELEASE_UM) <= tolerance_um,
-           "K%d releases at %.0f um (want %.0f +- %.0f)", k + 1, release, RELEASE_UM,
-           tolerance_um);
+    expect(found && fabs(release - release_um(k)) <= tolerance_um + STEP_UM,
+           "K%d releases at %.0f um (want %.0f +- %.0f)", k + 1, release, release_um(k),
+           tolerance_um + STEP_UM);
 }
 
 /* The true range of a simulated key */
@@ -309,10 +318,10 @@ static void test_noise_floor(void) {
     setup("Actuation 0%: as shallow as each key's noise allows");
     sim[1].noise = 4;
     boot();
-    set_actuation(0, 0);
+    set_actuation(0);
     scan();
-    expect(keys[0].release_at == 16 && keys[0].press_at == 24,
-           "noise not measured yet: releases at %d counts, presses at %d (want 16, 24)",
+    expect(keys[0].release_at == 28 && keys[0].press_at == 42,
+           "noise not measured yet: releases at %d counts, presses at %d (want 28, 42)",
            keys[0].release_at, keys[0].press_at);
 
     idle_for(60000);
@@ -337,7 +346,7 @@ static void test_mouse_actuation(void) {
     setup("A mouse key at 0% next to a key at 57%");
     keystroke(0);
     keystroke(1);
-    hall_key_set_actuation(&hk, 0, 0, 0);
+    hall_key_set_actuation(&hk, 0, 0);
     idle_for(6000);
 
     double press0, release0, press1, release1;
@@ -354,17 +363,18 @@ static void test_actuation_mid_stroke(void) {
     setup("Actuation changed mid-stroke (a layer change)");
     keystroke(0);
     keystroke(1);
-    double press, release;
+    idle_for(6000);
+    double press, release, old_release = release_um(0);
 
     /* K1 held down when its key becomes a mouse key, then let go */
     move(0, 2800, 60);
-    hall_key_set_actuation(&hk, 0, 0, 0);
+    hall_key_set_actuation(&hk, 0, 0);
     int from = n_events;
     idle_for(20);
     expect(keys[0].pressed && count_events(0, from) == 0, "K1, held down, stays down");
     move(0, 0, 200);
     idle_for(50);
-    expect(count_events(0, from) == 1 && fabs(events[from].depth_um - RELEASE_UM) <= 60,
+    expect(count_events(0, from) == 1 && fabs(events[from].depth_um - old_release) <= 60,
            "lets go once, at %.0f um (its old release point), no press on the way up",
            events[from].depth_um);
     from = n_events;
@@ -374,7 +384,7 @@ static void test_actuation_mid_stroke(void) {
     /* And back: held as a mouse key when its layer goes away */
     move(0, 1000, 100);
     expect(keys[0].pressed, "K1 down at 1.0 mm as a mouse key");
-    hall_key_set_actuation(&hk, 0, ACTUATION_PERCENT, ACTUATION_PERCENT - HYSTERESIS_PERCENT);
+    hall_key_set_actuation(&hk, 0, ACTUATION_PERCENT);
     idle_for(100);
     expect(keys[0].pressed, "stays down while held");
     move(0, 0, 100);
@@ -384,7 +394,7 @@ static void test_actuation_mid_stroke(void) {
 
     /* K2 resting at 1.0 mm, below its old press point, past its new one */
     move(1, 1000, 100);
-    hall_key_set_actuation(&hk, 1, 0, 0);
+    hall_key_set_actuation(&hk, 1, 0);
     from = n_events;
     idle_for(500);
     expect(count_events(1, from) == 0, "K2, resting past its new press point, waits");
@@ -466,7 +476,7 @@ static void test_rapid_hold(void) {
     expect(keys[0].pressed && n_events == 1, "held 250 ms, eased off to 65%%: still down");
     move_to(0, 0, 60);
     idle_for(50);
-    expect(n_events == 2 && fabs(events[1].depth_um - RELEASE_UM) <= 60,
+    expect(n_events == 2 && fabs(events[1].depth_um - release_um(0)) <= 60,
            "releases at %.0f um, its normal point", events[1].depth_um);
 }
 
@@ -519,6 +529,115 @@ static void test_rapid_layer_change(void) {
     expect(count_events(0, from) == 2, "then presses again");
 }
 
+/* Events so far, like "+1 -1 +2" */
+static const char *event_list(void) {
+    static char s[256];
+    int n = 0;
+
+    s[0] = '\0';
+    for (int i = 0; i < n_events && n < (int)sizeof(s) - 8; i++) {
+        n += snprintf(s + n, sizeof(s) - n, "%s%c%d", i ? " " : "", events[i].pressed ? '+' : '-',
+                      events[i].key + 1);
+    }
+    return s;
+}
+
+static void expect_events(const char *want, const char *what) {
+    expect(strcmp(event_list(), want) == 0, "%s: %s (want %s)", what, event_list(), want);
+    n_events = 0;
+}
+
+static void test_socd(void) {
+    setup("SOCD: K1 and K2 are a pair, K3 and K4 another");
+    for (int k = 0; k < 5; k++) {
+        keystroke(k);
+        hall_key_set_socd(&hk, k, (const int[]){1, 1, 2, 2, 0}[k]);
+    }
+    scan();
+    n_events = 0;
+
+    move_to(0, 100, 30);
+    move_to(1, 80, 30);
+    expect_events("+1 -1 +2", "K1 held, K2 pressed less deep");
+    move_to(1, 0, 30);
+    expect_events("-2 +1", "K2 let go");
+    move_to(1, 100, 30);
+    move_to(0, 0, 30);
+    move_to(1, 0, 30);
+    expect_events("-1 +2 -2", "K2 pressed again, K1 let go first");
+
+    move_to(0, 100, 30);
+    move_to(2, 100, 30);
+    move_to(4, 100, 30);
+    expect_events("+1 +3 +5", "a diagonal and a key with no pair");
+    move_to(4, 0, 30);
+    move_to(2, 0, 30);
+    move_to(0, 0, 30);
+    expect_events("-5 -3 -1", "let go");
+
+    move_to(0, 100, 30);
+    move_to(1, 100, 30);
+    hall_key_set_socd(&hk, 0, 0);
+    hall_key_set_socd(&hk, 1, 0);
+    move_to(1, 0, 30);
+    expect_events("+1 -1 +2 -2", "layer changed with both held: K1 doesn't come back");
+    move_to(0, 0, 30);
+    move_to(0, 100, 30);
+    move_to(1, 100, 30);
+    expect_events("+1 +2", "and is a normal key once it has been up");
+}
+
+/* What the mouse sees: key k's net depth, in percent */
+static double net_percent(int k) { return hall_key_net_depth(&hk, k, reading(&sim[k])) / 10.0; }
+
+static void test_socd_depth(enum hall_socd_mode mode) {
+    bool slows = mode == HALL_SOCD_DECELERATING;
+
+    setup(slows ? "SOCD decelerating" : "SOCD deepest");
+    socd_modes[1] = mode;
+    for (int k = 0; k < 2; k++) {
+        sim[k].noise = 4.6;
+        hall_key_set_actuation(&hk, k, 0);
+        keystroke(k);
+        hall_key_set_socd(&hk, k, 1);
+    }
+    idle_for(500);
+    n_events = 0;
+
+    move_to(0, 60, 30);
+    move_to(1, 45, 30);
+    idle_for(20);
+    expect_events("+1", "K1 at 60%, K2 at 45%");
+    double net = net_percent(0), want = slows ? 15 : 60;
+    expect(fabs(net - want) <= 4, "K1 counts as %.1f%% deep (want %.0f)", net, want);
+
+    move_to(1, 90, 30);
+    idle_for(20);
+    expect_events("-1 +2", "K2 on to 90%");
+    net = net_percent(1);
+    want = slows ? 30 : 90;
+    expect(fabs(net - want) <= 4, "K2 counts as %.1f%% deep (want %.0f)", net, want);
+
+    move_to(1, 0, 30);
+    expect_events("-2 +1", "K2 let go");
+    net = net_percent(0);
+    expect(fabs(net - 60) <= 4, "K1 counts as %.1f%% deep again (want 60)", net);
+
+    move_to(1, 60, 30);
+    n_events = 0;
+    idle_for(60000);
+    expect(n_events == 0, "both at 60%% for a minute: %d events", n_events);
+    if (slows) {
+        expect(net_percent(0) < 4, "and they cancel out: %.1f%%", net_percent(0));
+    }
+
+    hall_key_set_socd(&hk, 0, 0);
+    hall_key_set_socd(&hk, 1, 0);
+    move_to(1, 100, 30);
+    move_to(0, 0, 30);
+    expect_events("-1", "layer changed with both held: K2 doesn't take over");
+}
+
 static void test_quiet_at_rest(void) {
     setup("Nothing presses at rest, with noise");
     for (int k = 0; k < KEYS; k++) {
@@ -538,7 +657,7 @@ static void test_first_keystroke(void) {
     expect(found && press > 1700 && press <= ACTUATION_UM,
            "presses early but not too early: %.0f um", press);
     /* The bottom-out is learned during the stroke, so it releases where a learned key does */
-    expect(found && fabs(release - RELEASE_UM) <= 60, "releases at %.0f um, like a learned key",
+    expect(found && fabs(release - release_um(0)) <= 60 + STEP_UM, "releases at %.0f um, like a learned key",
            release);
     expect(keys[0].learned, "bottom-out learned");
 
@@ -662,6 +781,45 @@ static void test_no_chatter(void) {
     move(6, 0, 100);
     idle_for(50);
     expect(!keys[6].pressed, "released after");
+}
+
+static void test_release_gap(void) {
+    setup("Held between the press and release points, at any noise and actuation");
+    for (int k = 0; k < KEYS; k++) {
+        sim[k].noise = (const double[]){2.0, 2.5, 4.6}[k % 3];
+        hall_key_set_actuation(&hk, k, 35 + 9 * (k / 3));
+        keystroke(k);
+    }
+
+    for (int measured = 0; measured < 2; measured++) {
+        if (measured) {
+            scan_ms = 10; /* the idle rate, when keys measure their noise */
+            idle_for(60000);
+            scan_ms = 1;
+        }
+        double shallowest = 100, deepest = 0;
+        for (int k = 0; k < KEYS; k++) {
+            const struct sim_key *s = &sim[k];
+            double mid = s->rest_field + (keys[k].press_at + keys[k].release_at) / 2.0;
+            double gap = keys[k].press_at - keys[k].release_at;
+
+            sim[k].depth_um = s->magnet_um * (1 - cbrt(s->rest_field / mid));
+            shallowest = fmin(shallowest, gap / s->noise);
+            deepest = fmax(deepest, gap / s->noise);
+        }
+        n_events = 0;
+        idle_for(60000);
+        if (measured) {
+            expect(shallowest > 10.5 && deepest < 13.5, "gap is %.1f to %.1f times the noise",
+                   shallowest, deepest);
+        }
+        expect(n_events <= KEYS, "%s: %d events in a minute on %d keys",
+               measured ? "noise measured" : "right after a start", n_events, KEYS);
+        for (int k = 0; k < KEYS; k++) {
+            sim[k].depth_um = 0;
+        }
+        idle_for(100);
+    }
 }
 
 static void test_resting_finger(void) {
@@ -816,7 +974,7 @@ static void test_idle_rate(void) {
     bool found = find(15, from, &press, &release);
     expect(found && press >= ACTUATION_UM - 60 && press <= ACTUATION_UM + step,
            "presses at %.0f um (want %.0f to %.0f)", press, ACTUATION_UM, ACTUATION_UM + step);
-    expect(found && release <= RELEASE_UM + 60 && release >= RELEASE_UM - step,
+    expect(found && release <= release_um(0) + 60 && release >= release_um(0) - step,
            "releases at %.0f um", release);
 }
 
@@ -971,6 +1129,9 @@ int main(int argc, char **argv) {
     test_rapid_hold();
     test_rapid_noise();
     test_rapid_layer_change();
+    test_socd();
+    test_socd_depth(HALL_SOCD_DEEPEST);
+    test_socd_depth(HALL_SOCD_DECELERATING);
     test_first_keystroke();
     test_learned_keystroke();
     test_magnet_variation();
@@ -980,6 +1141,7 @@ int main(int argc, char **argv) {
     test_depth();
     test_south_pole();
     test_no_chatter();
+    test_release_gap();
     test_resting_finger();
     test_rest_frozen();
     test_held_at_boot();

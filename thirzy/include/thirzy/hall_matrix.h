@@ -17,9 +17,11 @@ void thirzy_hall_matrix_recalibrate(void);
 
 /**
  * Depth of the key at a keymap position on this half, in tenths of a percent
- * of its travel (0-1000). 0 while the key is above its release point, -1 if
- * the position isn't on this half.
+ * of its travel (0-1000), less the other key's in a decelerating SOCD pair.
+ * 0 while the key is above its release point, THIRZY_DEPTH_CANCELLED if the
+ * other key cancels it out, -1 if the position isn't on this half.
  */
+#define THIRZY_DEPTH_CANCELLED 1
 int thirzy_hall_matrix_position_depth(uint32_t position);
 
 /*
@@ -37,3 +39,6 @@ void thirzy_hall_matrix_set_actuation(uint32_t position, int percent);
 
 /** The same for rapid trigger (0: off, -1: default-rapid-trigger-percent). */
 void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent);
+
+/** The same for the number of the key's SOCD pair (0 or -1: none). */
+void thirzy_hall_matrix_set_socd_pair(uint32_t position, int pair);

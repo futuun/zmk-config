@@ -37,14 +37,16 @@ void hall_log(char level, const char *fmt, ...);
 
 /*
  * Noise. Each key measures its own (sigma10) whenever it sits still for
- * STILL_MS, and assumes DEFAULT_SIGMA10 until then (rev 1 measures 2.3-2.8
- * counts). Its noise band is 6 sigma: readings that close together count
- * as noise. No key releases closer to rest than its noise band, or presses
+ * STILL_MS, and assumes DEFAULT_SIGMA10 until then: the noisiest so far, an
+ * nRF54 on USB (rev 1 measures 2.3-2.8 counts). Its noise band is 6 sigma:
+ * readings that close together count as noise. A key releases two bands above
+ * its press point, so holding it in between can't make it flicker. No key
+ * releases closer to rest than its noise band, or presses
  * closer than half a band further (9 sigma: ~24 counts on rev 1, about 10%
  * of the travel). A single scan decides a press, so noise alone must
  * practically never get there, however shallow actuation-percent is.
  */
-#define DEFAULT_SIGMA10 27
+#define DEFAULT_SIGMA10 46
 #define MIN_SIGMA10 15
 
 /*
@@ -166,11 +168,9 @@ static void update_key(const struct hall_keys *hk, struct hall_key *key) {
     }
 
     int32_t band = noise_band(key);
-    int32_t release = max32(deflection_at(key, key->release_percent), band);
-    int32_t press = max32(deflection_at(key, key->press_percent), release + band / 2);
 
-    key->release_at = release;
-    key->press_at = press;
+    key->press_at = max32(deflection_at(key, key->press_percent), band + band / 2);
+    key->release_at = max32(key->press_at - 2 * band, band);
 }
 
 static void still_reset(struct hall_key *key, int32_t raw, int64_t now) {
@@ -224,16 +224,115 @@ static void set_no_switch(struct hall_key *key) {
     key->held_long = false;
 }
 
-static void report(struct hall_keys *hk, int k, bool pressed, int64_t now) {
-    hk->keys[k].pressed = pressed;
-    hk->keys[k].rapid_up = false;
-    hk->last_change = now;
-
+static void send(struct hall_keys *hk, int k, bool pressed) {
     LOG_DBG("K%d %s", k + 1, pressed ? "pressed" : "released");
 
     if (hk->report) {
         hk->report(hk, k, pressed);
     }
+}
+
+/* The key of k's SOCD pair that went down last, other than k and with this muted, or -1 */
+static int socd_other(const struct hall_keys *hk, int k, bool muted) {
+    const struct hall_key *key = &hk->keys[k];
+    int found = -1;
+
+    for (int i = 0; key->socd && i < hk->count; i++) {
+        const struct hall_key *other = &hk->keys[i];
+
+        if (i != k && other->pressed && other->muted == muted && other->socd == key->socd &&
+            (found < 0 || other->pressed_at > hk->keys[found].pressed_at)) {
+            found = i;
+        }
+    }
+    return found;
+}
+
+static enum hall_socd_mode socd_mode(const struct hall_keys *hk, int k) {
+    return hk->config->socd_modes[hk->keys[k].socd];
+}
+
+/* Whether key k is deeper than another, by more than its noise: equally deep keys must not flicker */
+static bool deeper(const struct hall_keys *hk, int k, int than) {
+    const struct hall_key *key = &hk->keys[k], *other = &hk->keys[than];
+    int32_t d = key->last_d - 2 * noise_band(key);
+
+    return hall_key_depth(hk, k, key->rest + key->dir * d) >
+           hall_key_depth(hk, than, other->rest + other->dir * other->last_d);
+}
+
+/* Key k takes over from the other key of its pair, if that one is down */
+static void socd_win(struct hall_keys *hk, int k) {
+    int loser = socd_other(hk, k, false);
+
+    if (loser >= 0) {
+        hk->keys[loser].muted = true;
+        send(hk, loser, false);
+    }
+    hk->keys[k].muted = false;
+    send(hk, k, true);
+}
+
+static void report(struct hall_keys *hk, int k, bool pressed, int64_t now) {
+    struct hall_key *key = &hk->keys[k];
+
+    key->pressed = pressed;
+    key->rapid_up = false;
+    hk->last_change = now;
+
+    if (pressed) {
+        int other = socd_other(hk, k, false);
+
+        if (other >= 0 && socd_mode(hk, k) != HALL_SOCD_LAST_WINS && !deeper(hk, k, other)) {
+            key->muted = true;
+        } else {
+            socd_win(hk, k);
+        }
+    } else if (key->muted) {
+        key->muted = false;
+    } else {
+        int back = socd_other(hk, k, true);
+
+        send(hk, k, false);
+        /* Not after a layer change: it would press what the key does there */
+        if (back >= 0 && hk->keys[back].next_socd == hk->keys[back].socd) {
+            hk->keys[back].muted = false;
+            send(hk, back, true);
+        }
+    }
+}
+
+/* A held key that got deeper than the other one of its pair takes over */
+static void socd_follow_depth(struct hall_keys *hk) {
+    for (int k = 0; k < hk->count; k++) {
+        const struct hall_key *key = &hk->keys[k];
+
+        if (!key->muted || key->next_socd != key->socd ||
+            socd_mode(hk, k) == HALL_SOCD_LAST_WINS) {
+            continue;
+        }
+
+        int other = socd_other(hk, k, false);
+        if (other >= 0 && deeper(hk, k, other)) {
+            socd_win(hk, k);
+        }
+    }
+}
+
+int32_t hall_key_net_depth(const struct hall_keys *hk, int k, int32_t raw) {
+    int32_t depth = hall_key_depth(hk, k, raw);
+    const struct hall_key *key = &hk->keys[k];
+
+    if (socd_mode(hk, k) == HALL_SOCD_DECELERATING) {
+        int i = socd_other(hk, k, !key->muted);
+
+        if (i >= 0) {
+            const struct hall_key *other = &hk->keys[i];
+
+            depth -= hall_key_depth(hk, i, other->rest + other->dir * other->last_d);
+        }
+    }
+    return max32(depth, HALL_DEPTH_CANCELLED);
 }
 
 static void notify(struct hall_keys *hk, int k, enum hall_event event) {
@@ -254,8 +353,8 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
     key->learned = false;
     key->grew = false;
     key->press_percent = key->next_press;
-    key->release_percent = key->next_release;
     key->rapid_percent = key->next_rapid;
+    key->socd = key->next_socd;
     key->rapid_up = false;
     key->rearm = false;
     update_key(hk, key);
@@ -271,14 +370,16 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
     }
 }
 
-void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
-                            uint8_t release_percent) {
-    hk->keys[k].next_press = press_percent;
-    hk->keys[k].next_release = release_percent;
+void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t percent) {
+    hk->keys[k].next_press = percent;
 }
 
 void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent) {
     hk->keys[k].next_rapid = percent;
+}
+
+void hall_key_set_socd(struct hall_keys *hk, int k, uint8_t pair) {
+    hk->keys[k].next_socd = pair;
 }
 
 void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero) {
@@ -523,11 +624,12 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
 
         int32_t d = key->dir * (r - key->rest);
 
+        if (!key->pressed) {
+            key->socd = key->next_socd;
+        }
         if (!key->pressed &&
-            (key->press_percent != key->next_press || key->release_percent != key->next_release ||
-             key->rapid_percent != key->next_rapid)) {
+            (key->press_percent != key->next_press || key->rapid_percent != key->next_rapid)) {
             key->press_percent = key->next_press;
-            key->release_percent = key->next_release;
             key->rapid_percent = key->next_rapid;
             key->rapid_up = false;
             update_key(hk, key);
@@ -589,6 +691,7 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
     for (int i = 0; i < n_presses; i++) {
         report(hk, presses[i], true, now);
     }
+    socd_follow_depth(hk);
 
     return any_down;
 }

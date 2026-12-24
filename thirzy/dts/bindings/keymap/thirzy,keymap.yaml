@@ -21,3 +21,8 @@ child-binding:
       description: |
         How far each key has to come up to release, and go down to press
         again. 0 is off, _ is the kscan's default-rapid-trigger-percent.
+    socd-pair:
+      type: array
+      description: |
+        Keys with the same number are opposites: with both down, only one
+        counts. The kscan's socd settings say which. 0 or _ is none.

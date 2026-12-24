@@ -34,7 +34,7 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 
 | Path | What |
 |---|---|
-| `docs/key-feel.md` | Actuation and rapid trigger: settings for every key and per layer |
+| `docs/key-feel.md` | Actuation, rapid trigger and SOCD: settings for every key and per layer |
 | `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
@@ -285,6 +285,6 @@ Not verified with a build or test yet.
 
 ## Not done yet
 
-- SOCD and key repeat (PLAN-keys.md).
+- Key repeat (PLAN-keys.md).
 - The keyboard with nRF54LM20A XIAOs works as a split, but isn't in daily use
   yet (PLAN-nRF54.md).

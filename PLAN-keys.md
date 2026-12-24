@@ -17,7 +17,11 @@ a module of its own (step 5), and they move with it (the user, 2026-12-24).
   first `down` line how deep it was, both in percent.
 - **Step 2 works** at 10% on every key, off for FUNCTION's mouse and scroll keys: "feels
   great" after a 60 s typing test (the user, 2026-12-24). Still open: whether 10% stays
-  once they lift less, and whether to drop `release-hysteresis-percent`.
+  once they lift less.
+- **Step 3 works** in its first version, last one wins, with `release-hysteresis-percent`
+  gone (the user, 2026-12-24).
+- **A SOCD mode per pair works** too (the user's idea, 2026-12-24): scroll deepest, mouse
+  decelerating, arrows last wins. Next: step 4.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -85,29 +89,26 @@ keymap {
 - Off for mouse keys, where coming up means slowing down.
 - Replaying the recording through the real code at 10%: one extra press in 733 (the S
   above), no held key let go early, releases 18 ms sooner.
-- Suggested, for the user to decide: **drop `release-hysteresis-percent`** (they
-  asked whether anyone should set it at all, 2026-12-24).
-  - The firmware can do better: a gap of 12 times the key's own noise, which it
-    measures already. That never flickered in a simulation, held in the middle of the
-    gap for 2 minutes. It's 8-9% of the travel for a key set to 20%, 5-6% at 40% and
-    2% at 80%, and about double for an nRF54 on USB. One fixed number can't fit all.
-  - Until a key has measured its noise, up to 31 s after a start on USB (simulated),
-    it has to assume more than the 2.7 counts it does now: USB has 4.6.
-  - Held keys don't need a bigger gap: see the recording.
-  - Not per key: a home-row key is both a letter and Shift, so only how long it's held
-    tells them apart.
+- **No hysteresis setting**: a key releases 12 times its own noise above its press
+  point. Simulated, that doesn't flicker from 35% down, at any noise measured so far.
+  At 20% on an nRF54 on USB there isn't room for it. Until a key has measured its
+  noise, it assumes 4.6 counts, the noisiest so far.
 - Set per key and layer in `rapid-trigger-percent`, like actuation;
   `default-rapid-trigger-percent` in `&kscan0` for the rest. 0 is off.
 
-## 3. SOCD for mouse and scroll (`analog_mouse.c`)
+## 3. SOCD for mouse, scroll and arrows (`hall_keys.c`, built)
 
-- Opposite directions subtract from each other now. Instead, the last one
-  pressed wins, and letting it go returns to the one still held. Diagonals keep
-  working.
-- Set in a `socd` list: keys with the same number are a pair, 0 for none. Arrows
-  use it too.
+- Three modes, per pair number in `&kscan0`: the last one pressed wins, the deepest wins,
+  or the deepest with the other's depth taken off. Letting it go returns to the one still
+  held. Diagonals keep working.
+- In the key logic, not in `analog_mouse.c`: the losing key counts as let go, so it
+  works for any binding.
+- Set in a `socd-pair` list: keys with the same number are a pair, 0 for none. Both have
+  to be on the same half.
+- After a layer change the losing key doesn't come back: it would press what it does on
+  the new layer.
 
-## 4. Key repeat, with SOCD for arrows
+## 4. Key repeat
 
 - macOS repeat is off: its fastest is too slow for the user, and it can't
   repeat `&uc` keys, since those send a finished sequence on press.

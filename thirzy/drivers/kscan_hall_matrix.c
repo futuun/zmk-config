@@ -88,7 +88,6 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 #define IDLE_TIMEOUT_MS DT_PROP(NODE, idle_timeout_ms)
 #define OVERSAMPLE DT_PROP(NODE, oversample)
 #define DEFAULT_ACTUATION_PERCENT DT_PROP(NODE, default_actuation_percent)
-#define HYSTERESIS_PERCENT DT_PROP(NODE, release_hysteresis_percent)
 #define DEFAULT_RAPID_PERCENT DT_PROP(NODE, default_rapid_trigger_percent)
 
 BUILD_ASSERT(KEYS <= HALL_KEYS_MAX, "Too many keys");
@@ -97,8 +96,6 @@ BUILD_ASSERT(OVERSAMPLE >= 1 && OVERSAMPLE <= 256 && (OVERSAMPLE & (OVERSAMPLE -
              "oversample must be a power of two from 1 to 256");
 BUILD_ASSERT(DEFAULT_ACTUATION_PERCENT >= 0 && DEFAULT_ACTUATION_PERCENT < 100,
              "default-actuation-percent must be between 0 and 99");
-BUILD_ASSERT(HYSTERESIS_PERCENT >= 0 && HYSTERESIS_PERCENT <= DEFAULT_ACTUATION_PERCENT,
-             "release-hysteresis-percent must be between 0 and default-actuation-percent");
 BUILD_ASSERT(DEFAULT_RAPID_PERCENT >= 0 && DEFAULT_RAPID_PERCENT < 100,
              "default-rapid-trigger-percent must be between 0 and 99");
 BUILD_ASSERT(DT_PROP(NODE, range_min) > 0 &&
@@ -144,12 +141,16 @@ static const uint8_t row_inputs[] = DT_PROP(NODE, row_inputs);
 #define TRANSFORM DT_PHANDLE(DT_CHOSEN(zmk_physical_layout), transform)
 static const uint32_t transform_map[] = DT_PROP(TRANSFORM, map);
 
-/* Depth of each pressed key in tenths of a percent of its travel, 0 otherwise. Read without the lock */
+/* Net depth of each pressed key in tenths of a percent of its travel, 0 otherwise. Read without the lock */
 static atomic_t depth[KEYS];
 
-/* Actuation and rapid trigger each key should have, in percent (-1: the default). Set without the lock */
+/*
+ * Settings each key should have: actuation and rapid trigger in percent, SOCD
+ * pair (-1: the default). Set without the lock
+ */
 static atomic_t want_actuation[KEYS];
 static atomic_t want_rapid[KEYS];
+static atomic_t want_socd[KEYS];
 static atomic_t settings_changed;
 
 static void report(struct hall_keys *hk, int k, bool pressed);
@@ -161,10 +162,47 @@ static void save_soon(void);
 static void notify(struct hall_keys *hk, int k, enum hall_event event);
 #endif
 
+/* In the order of enum hall_socd_mode, like the binding's default-socd-mode */
+#define DEFAULT_SOCD_MODE DT_ENUM_IDX(NODE, default_socd_mode)
+
+#define SOCD_PAIR(node, list, i) DT_PROP_BY_IDX(node, list, i)
+#define CHECK_SOCD_PAIR(node, list, i)                                                             \
+    BUILD_ASSERT(SOCD_PAIR(node, list, i) > 0 && SOCD_PAIR(node, list, i) < HALL_SOCD_PAIRS,       \
+                 "SOCD pairs are numbered 1 to 99");
+#define FOREACH_SOCD_PAIR(list, fn)                                                                \
+    IF_ENABLED(DT_NODE_HAS_PROP(NODE, list), (DT_FOREACH_PROP_ELEM(NODE, list, fn)))
+
+FOREACH_SOCD_PAIR(socd_last_wins_pairs, CHECK_SOCD_PAIR)
+FOREACH_SOCD_PAIR(socd_deepest_pairs, CHECK_SOCD_PAIR)
+FOREACH_SOCD_PAIR(socd_decelerating_pairs, CHECK_SOCD_PAIR)
+
+/* Only for the build error when a pair is listed twice: "redeclaration of 'socd_mode_of_pair_3'" */
+#define SOCD_PAIR_ONCE(node, list, i) CONCAT(socd_mode_of_pair_, SOCD_PAIR(node, list, i)),
+enum {
+    FOREACH_SOCD_PAIR(socd_last_wins_pairs, SOCD_PAIR_ONCE)
+    FOREACH_SOCD_PAIR(socd_deepest_pairs, SOCD_PAIR_ONCE)
+    FOREACH_SOCD_PAIR(socd_decelerating_pairs, SOCD_PAIR_ONCE)
+    socd_pairs_listed,
+};
+
+static uint8_t socd_modes[HALL_SOCD_PAIRS];
+
+static void init_socd_modes(void) {
+    memset(socd_modes, DEFAULT_SOCD_MODE, sizeof(socd_modes));
+#define SET_LAST_WINS(node, list, i) socd_modes[SOCD_PAIR(node, list, i)] = HALL_SOCD_LAST_WINS;
+#define SET_DEEPEST(node, list, i) socd_modes[SOCD_PAIR(node, list, i)] = HALL_SOCD_DEEPEST;
+#define SET_DECELERATING(node, list, i)                                                            \
+    socd_modes[SOCD_PAIR(node, list, i)] = HALL_SOCD_DECELERATING;
+    FOREACH_SOCD_PAIR(socd_last_wins_pairs, SET_LAST_WINS)
+    FOREACH_SOCD_PAIR(socd_deepest_pairs, SET_DEEPEST)
+    FOREACH_SOCD_PAIR(socd_decelerating_pairs, SET_DECELERATING)
+}
+
 static const struct hall_keys_config keys_config = {
     .zero_field = DT_PROP(NODE, zero_field),
     .range_min = DT_PROP(NODE, range_min),
     .range_max = DT_PROP(NODE, range_max),
+    .socd_modes = socd_modes,
     .rest_frozen = CONFIG_KSCAN_HALL_MATRIX_SWEEP_LOG_MS > 0,
 };
 
@@ -727,33 +765,37 @@ int thirzy_hall_matrix_position_depth(uint32_t position) {
     return k < 0 ? -1 : (int)atomic_get(&depth[k]);
 }
 
-static void set_percent(atomic_t *want, uint32_t position, int percent) {
+static void set_value(atomic_t *want, uint32_t position, int value) {
     int k = position_key(position);
 
-    percent = CLAMP(percent, -1, 99);
-    if (k >= 0 && atomic_set(&want[k], percent) != percent) {
+    value = CLAMP(value, -1, 99);
+    if (k >= 0 && atomic_set(&want[k], value) != value) {
         atomic_set(&settings_changed, 1);
     }
 }
 
 void thirzy_hall_matrix_set_actuation(uint32_t position, int percent) {
-    set_percent(want_actuation, position, percent);
+    set_value(want_actuation, position, percent);
 }
 
 void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent) {
-    set_percent(want_rapid, position, percent);
+    set_value(want_rapid, position, percent);
 }
 
-/* Each key's settings as asked for, the release hysteresis below its actuation */
+void thirzy_hall_matrix_set_socd_pair(uint32_t position, int pair) {
+    set_value(want_socd, position, pair);
+}
+
+/* Each key's settings as asked for */
 static void apply_settings(void) {
     for (int k = 0; k < KEYS; k++) {
         int percent = (int)atomic_get(&want_actuation[k]);
-        int press = percent < 0 ? DEFAULT_ACTUATION_PERCENT : percent;
 
-        hall_key_set_actuation(&hall.keys, k, press, press - MIN(press, HYSTERESIS_PERCENT));
+        hall_key_set_actuation(&hall.keys, k, percent < 0 ? DEFAULT_ACTUATION_PERCENT : percent);
 
         percent = (int)atomic_get(&want_rapid[k]);
         hall_key_set_rapid_trigger(&hall.keys, k, percent < 0 ? DEFAULT_RAPID_PERCENT : percent);
+        hall_key_set_socd(&hall.keys, k, MAX((int)atomic_get(&want_socd[k]), 0));
     }
 }
 
@@ -768,7 +810,7 @@ static void update_depths(void) {
         int32_t d = key->dir * ((int32_t)hall.raw[k] - key->rest);
 
         atomic_set(&depth[k], !key->dead && !key->no_switch && d > key->release_at
-                                  ? hall_key_depth(&hall.keys, k, hall.raw[k])
+                                  ? hall_key_net_depth(&hall.keys, k, hall.raw[k])
                                   : 0);
     }
 }
@@ -1285,6 +1327,7 @@ static int hall_init(const struct device *dev) {
     for (int k = 0; k < KEYS; k++) {
         atomic_set(&want_actuation[k], -1);
     }
+    init_socd_modes();
     apply_settings();
 
     k_mutex_init(&hall.lock);

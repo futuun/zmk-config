@@ -95,13 +95,6 @@ properties:
       rest than 9 times its noise, so 0 means as shallow as noise allows.
       See docs/key-feel.md.
 
-  release-hysteresis-percent:
-    type: int
-    default: 6
-    description: |
-      A pressed key releases once it rises this far above the actuation
-      point, but never closer to rest than 6 times its noise.
-
   default-rapid-trigger-percent:
     type: int
     default: 0
@@ -109,6 +102,32 @@ properties:
       How far a key has to come up to release, and go down to press again, in
       percent of its travel, unless its layer sets another one. 0 is off. See
       docs/key-feel.md.
+
+  default-socd-mode:
+    type: string
+    default: "last-wins"
+    enum:
+      - "last-wins"
+      - "deepest"
+      - "decelerating"
+    description: |
+      Which key counts while both keys of a socd-pair (thirzy,keymap) are
+      down, unless one of the lists below has the pair's number. See
+      docs/key-feel.md.
+
+  socd-last-wins-pairs:
+    type: array
+    description: Pairs where the last key pressed counts.
+
+  socd-deepest-pairs:
+    type: array
+    description: Pairs where the deepest key counts.
+
+  socd-decelerating-pairs:
+    type: array
+    description: |
+      Pairs where the deepest key counts, with the other one's depth taken
+      off its own.
 
   range-min:
     type: int

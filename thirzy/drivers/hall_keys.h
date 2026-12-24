@@ -17,10 +17,21 @@
 /* Below this a row reads its pull-down: no sensor drives it. 12-bit counts */
 #define HALL_DEAD_BELOW 160
 
+/* SOCD pairs are numbered from 1 up to below this */
+#define HALL_SOCD_PAIRS 100
+
+/* Which key of a SOCD pair counts while both are down */
+enum hall_socd_mode {
+    HALL_SOCD_LAST_WINS,
+    HALL_SOCD_DEEPEST,
+    HALL_SOCD_DECELERATING, /* the deepest, less the depth of the other */
+};
+
 struct hall_keys_config {
     int32_t zero_field; /* reading at zero field */
     uint16_t range_min; /* smallest range, assumed or learned */
     uint16_t range_max; /* largest range */
+    const uint8_t *socd_modes; /* enum hall_socd_mode of each pair number */
     bool rest_frozen;   /* rest ignores drift (measuring a switch against calipers) */
 };
 
@@ -32,15 +43,16 @@ struct hall_key {
     uint16_t saved_range; /* range as last saved */
     uint16_t press_at;    /* deflection (toward bottom-out) that presses */
     uint16_t release_at;  /* and that releases */
-    uint8_t press_percent;   /* share of the travel where it presses... */
-    uint8_t release_percent; /* ...and releases */
-    uint8_t next_press;      /* asked for: takes over once the key is up */
-    uint8_t next_release;
+    uint8_t press_percent; /* share of the travel where it presses */
+    uint8_t next_press;    /* asked for: takes over once the key is up */
     uint8_t rapid_percent; /* rapid trigger: how far it turns to release or press (0: off) */
     uint8_t next_rapid;
     bool rapid_up;      /* rapid trigger released it, and it hasn't come up to release_at yet */
     int32_t turn;       /* deepest deflection since the press, or shallowest while rapid_up */
     int64_t pressed_at; /* ms */
+    uint8_t socd; /* number of its SOCD pair (0: none) */
+    uint8_t next_socd;
+    bool muted; /* down, but reported as up: the other key of its pair counts */
     bool rearm; /* was past its new press point then: waits until it's back up */
     int32_t last_d;       /* deflection in the previous scan */
     int8_t dir;           /* +1: the reading rises on a press */
@@ -93,24 +105,38 @@ struct hall_keys {
 int32_t hall_key_depth(const struct hall_keys *hk, int k, int32_t raw);
 
 /*
+ * The same for a key that's down, less the depth of the other key of a
+ * decelerating SOCD pair. At least HALL_DEPTH_CANCELLED.
+ */
+#define HALL_DEPTH_CANCELLED 1
+int32_t hall_key_net_depth(const struct hall_keys *hk, int k, int32_t raw);
+
+/*
  * New rest (and magnet direction from it), and the range back to the
  * assumed one. A key still pressed is released first.
  */
 void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now);
 
 /*
- * Where key k presses and releases, in percent of its travel. A pressed key
- * keeps its old ones until it's released, and a key already past the new
- * press point then has to come back up before it can press.
+ * Where key k presses, in percent of its travel. It releases as far above that
+ * as its noise needs. A pressed key keeps its old value until it's released,
+ * and a key already past the new press point then has to come back up before
+ * it can press.
  */
-void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t press_percent,
-                            uint8_t release_percent);
+void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t percent);
 
 /*
  * Rapid trigger for key k: it releases once it rises this much of its travel,
  * and presses again once it goes down as much. 0: off. Changes like actuation.
  */
 void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent);
+
+/*
+ * Keys with the same number are opposites: while both are down, only one
+ * counts (see enum hall_socd_mode), and letting it go brings back the other.
+ * 0: none. Takes over once the key is up.
+ */
+void hall_key_set_socd(struct hall_keys *hk, int k, uint8_t pair);
 
 /* A zero field measured earlier (from settings) */
 void hall_key_set_zero(struct hall_keys *hk, int k, int32_t zero);

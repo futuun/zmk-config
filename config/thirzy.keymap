@@ -19,8 +19,12 @@
 // thirzy/docs/key-feel.md.
 &kscan0 {
     default-actuation-percent = <40>;
-    release-hysteresis-percent = <6>;
     default-rapid-trigger-percent = <10>;
+
+    // Opposite keys held together, by their number in a layer's socd-pair
+    default-socd-mode = "last-wins";
+    socd-deepest-pairs = <1 2>;      // scroll
+    socd-decelerating-pairs = <3 4>; // mouse
 };
 
 &analog_mouse {
@@ -259,6 +263,13 @@
                 _ _ _ _ _    _ 0 0 0 0
                 _ _ _ _ _    _ 0 0 0 0
                 _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            // Left/right and up/down; &kscan0 above says which key wins
+            socd-pair = <
+                _ _ _ _ _    _ 1 2 2 1
+                _ _ _ _ _    _ 3 4 4 3
+                _ _ _ _ _    _ 5 6 6 5
                     _ _ _    _ _ _
             >;
         };
