@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 description: |
-  Cursor movement and scrolling from key depth, driven by &amv/&asc
-  (thirzy,behavior-analog-mouse). Speed starts at min-speed-percent at
+  Movement from key depth, driven by &ax (thirzy,behavior-analog-axis). Speed starts at min-speed-percent at
   start-depth-percent and rises with the square of depth to full at
   full-speed-depth-percent. Depths are percent of each key's travel.
 

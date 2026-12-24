@@ -15,7 +15,7 @@
 struct repeat_settings {
     uint8_t per_second; /* all the way down, and less in proportion to depth. 0: doesn't repeat */
     bool after_tap;     /* only repeats when held right after a tap */
-    bool goes_along;    /* doesn't stop an older key: a modifier, a mouse key, &aspd */
+    bool goes_along;    /* doesn't stop an older key: a modifier, a mouse key, &spd */
 };
 
 struct repeat_key {
@@ -37,7 +37,7 @@ struct repeat_keys {
     uint8_t (*modifiers)(void);
     /* Tenths of a percent of the travel, negative: not known, counts as all the way down */
     int (*depth)(uint32_t position);
-    /* Percent of the speed to go at, from &aspd */
+    /* Percent of the speed to go at, from &spd */
     int (*speed_percent)(void);
     /* The last repeat is still being sent */
     bool (*busy)(void);

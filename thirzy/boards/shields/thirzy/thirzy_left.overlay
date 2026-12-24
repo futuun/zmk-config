@@ -16,3 +16,16 @@
         , <&xiao_d 3 GPIO_ACTIVE_HIGH>  // COL6 (thumbs)
         ;
 };
+
+/* The link between the halves has a slot every 7.5 ms: one message per axis fits each */
+&analog_mouse {
+    period-ms = <7>;
+};
+
+&split_mouse {
+    device = <&analog_mouse>;
+};
+
+&split_3d {
+    device = <&analog_3d>;
+};

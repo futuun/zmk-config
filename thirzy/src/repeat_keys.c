@@ -17,7 +17,7 @@
 #define CHECK_MS 20
 #define BUSY_MS 2
 #define DEPTH_MS 10
-/* With &aspd above 100 percent too */
+/* With &spd above 100 percent too */
 #define MIN_INTERVAL_MS 10
 
 /* The newest key that repeats, or -1 */

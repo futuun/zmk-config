@@ -45,8 +45,8 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `src/key_lists.c` | Settings per key and layer, from the lists in the keymap |
 | `src/key_repeat.c`, `src/repeat_keys.c` | Repeats held keys |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
-| `src/analog_mouse.c`, `src/behavior_analog_mouse.c` | `&amv` / `&asc`: cursor and scroll speed from key depth |
-| `src/behavior_analog_speed.c` | `&aspd`: hold for slower or faster repeat, mouse and scrolling |
+| `src/analog_mouse.c`, `src/behavior_analog_axis.c` | `&ax`: cursor, scroll and 3D movement from key depth |
+| `src/behavior_analog_speed.c` | `&spd`: hold for slower or faster repeat, mouse and scrolling |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 | `tests/key_repeat/` | Host tests of `repeat_keys.c` |
 | `tools/hall_log.py` | Debug log to a table per key, and its events |
@@ -70,14 +70,13 @@ own once its switch has been out for 5 s.
 
 ## Mouse
 
-`&amv` moves the cursor and `&asc` scrolls while a key is held, faster the
-deeper it goes. `docs/key-repeat.md` explains how to set their speed. The
+`&ax` moves the cursor, scrolls or moves a 3D view while a key is held,
+faster the deeper it goes. `docs/key-repeat.md` explains how to set their speed. The
 curve, an optional boost for keys held deep, and their defaults are in
 `dts/bindings/input/thirzy,analog-mouse.yaml`.
 
 The FUNCTION layer sets these keys' actuation to 0, as shallow as noise
-allows, so the movement starts early. They go on the right half: only it
-sends movement to the host.
+allows, so the movement starts early. They work on both halves.
 
 ## Calibration
 
@@ -267,7 +266,7 @@ is ~2.6 mm of 3.5 on these switches.
 
 **Mouse.** cr3e's mouse forwarder gets the full travel, since it never
 needs a key press, but it needs a second keymap of input processors for
-each layer. `&amv`/`&asc` are behaviors in the normal keymap, and press at
+each layer. `&ax` is a behavior in the normal keymap, and its keys press at
 their own depth on their layer. Neither module has a low-battery cutoff,
 and ZMK doesn't either.
 

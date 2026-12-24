@@ -1,8 +1,7 @@
 /*
  * Analog mouse: while one of its keys is held, moves the cursor, scrolls or
  * moves a 3D view, faster the deeper the key is pressed. The movement comes out
- * as input events of this device. Only the right half (the central) listens:
- * nothing carries the left half's movement over.
+ * as input events of this device, and the shield says where they go.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -25,14 +24,15 @@
 
 LOG_MODULE_REGISTER(thirzy_mouse, CONFIG_THIRZY_LOG_LEVEL);
 
-#define MAX_HELD 8
+/* Keys, or axes of keys that move several */
+#define MAX_HELD 12
 /* Relative input codes are small: REL_X 0, REL_Y 1, REL_HWHEEL 6, REL_WHEEL 8 */
 #define CODES 16
 
 struct held {
     uint32_t position;
-    uint16_t code[2];
-    int16_t speed[2];
+    uint16_t code;
+    int16_t speed;
     float deep_s; /* time held past BOOST_DEPTH so far, s */
     bool used;
 };
@@ -108,9 +108,7 @@ static void tick(struct k_work *work) {
             float factor = depth == THIRZY_DEPTH_CANCELLED
                                ? 0.0f
                                : speed_share(cfg, depth) * boost(cfg, h->deep_s) * scale;
-            for (int axis = 0; axis < 2; axis++) {
-                data->pending[h->code[axis]] += h->speed[axis] * factor * dt;
-            }
+            data->pending[h->code] += h->speed * factor * dt;
             moving = true;
         }
 
@@ -138,15 +136,15 @@ static void tick(struct k_work *work) {
     }
 }
 
-void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint16_t x_code,
-                               uint16_t y_code, int16_t x, int16_t y) {
+void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint16_t code,
+                               int16_t speed) {
     const struct mouse_config *cfg = dev->config;
     struct mouse_data *data = dev->data;
     bool added = false;
     bool start = true;
 
-    if (x_code >= CODES || y_code >= CODES) {
-        LOG_ERR("Unsupported input code %d/%d", x_code, y_code);
+    if (code >= CODES) {
+        LOG_ERR("Unsupported input code %d", code);
         return;
     }
 
@@ -160,8 +158,8 @@ void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint
             if (!data->held[i].used) {
                 data->held[i] = (struct held){
                     .position = position,
-                    .code = {x_code, y_code},
-                    .speed = {x, y},
+                    .code = code,
+                    .speed = speed,
                     .used = true,
                 };
                 added = true;
@@ -174,7 +172,7 @@ void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint
     }
 
     if (!added) {
-        LOG_WRN("More than %d mouse keys held", MAX_HELD);
+        LOG_WRN("More than %d axes held", MAX_HELD);
     } else if (start) {
         k_work_reschedule(&data->tick_work, K_NO_WAIT);
     }

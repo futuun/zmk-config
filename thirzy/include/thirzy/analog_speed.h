@@ -1,5 +1,5 @@
 /*
- * The speed keys, &aspd (src/behavior_analog_speed.c).
+ * The speed keys, &spd (src/behavior_analog_speed.c).
  *
  * SPDX-License-Identifier: MIT
  */

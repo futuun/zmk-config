@@ -1,7 +1,7 @@
 /*
- * &aspd: while held, the mouse, scrolling and key repeat go at its parameter,
- * in percent of their speed. Runs on the central, where all of them do, so the
- * key can sit on either half.
+ * &spd: while held, the mouse, scrolling and key repeat go at its parameter,
+ * in percent of their speed. Runs on both halves, since movement is worked out on
+ * the half its key is on.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -16,6 +16,8 @@
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
+#include <zmk/event_manager.h>
+#include <zmk/events/split_peripheral_status_changed.h>
 
 #include <thirzy/analog_speed.h>
 
@@ -70,6 +72,7 @@ static int on_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_analog_speed_api = {
     .binding_pressed = on_pressed,
     .binding_released = on_released,
+    .locality = BEHAVIOR_LOCALITY_GLOBAL,
 };
 
 #define ANALOG_SPEED_INST(n)                                                                       \
@@ -77,3 +80,18 @@ static const struct behavior_driver_api behavior_analog_speed_api = {
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_analog_speed_api);
 
 DT_INST_FOREACH_STATUS_OKAY(ANALOG_SPEED_INST)
+
+#if IS_ENABLED(CONFIG_ZMK_SPLIT) && !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+
+/* The release of a held key can't get here without the link */
+static int on_link_changed(const zmk_event_t *eh) {
+    if (!as_zmk_split_peripheral_status_changed(eh)->connected) {
+        K_SPINLOCK(&lock) { speed_count = 0; }
+    }
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(thirzy_analog_speed, on_link_changed);
+ZMK_SUBSCRIPTION(thirzy_analog_speed, zmk_split_peripheral_status_changed);
+
+#endif

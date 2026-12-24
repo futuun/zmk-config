@@ -22,6 +22,7 @@
 #include <zmk/keymap.h>
 #include <zmk/matrix.h>
 
+#include <dt-bindings/thirzy/axis.h>
 #include <dt-bindings/thirzy/keymap.h>
 #include <dt-bindings/zmk/hid_usage.h>
 #include <dt-bindings/zmk/hid_usage_pages.h>
@@ -58,7 +59,7 @@
     (COND_CODE_1(DT_NODE_HAS_PROP(layer, list), (DT_PROP_BY_IDX(layer, list, i)), (KEY_UNSET)))
 
 #define BOUND_TO(layer, i, compat) (DT_NODE_HAS_COMPAT(DT_PHANDLE_BY_IDX(layer, bindings, i), compat))
-#define IS_MOUSE(layer, i) BOUND_TO(layer, i, thirzy_behavior_analog_mouse)
+#define IS_MOUSE(layer, i) BOUND_TO(layer, i, thirzy_behavior_analog_axis)
 #define IS_HOLD_TAP(layer, i) BOUND_TO(layer, i, zmk_behavior_hold_tap)
 #define PARAM(layer, i) DT_PHA_BY_IDX_OR(layer, bindings, i, param1, 0)
 
@@ -98,6 +99,10 @@
                              : DT_PROP(KSCAN, default_repeat_after_tap))
 
 #define CHECK_REPEAT(layer, bindings, i)                                                           \
+    BUILD_ASSERT(!IS_MOUSE(layer, i) ||                                                            \
+                     (PARAM(layer, i) != 0 && PARAM(layer, i) < BIT(AXIS_DIRECTIONS)),             \
+                 DT_NODE_PATH(layer) ": &ax at position " #i                                       \
+                                     " needs a direction from dt-bindings/thirzy/axis.h");         \
     BUILD_ASSERT(!IS_MOUSE(layer, i) || (VALUE(layer, repeat_per_second, i) > 0 &&                 \
                                          VALUE(layer, repeat_per_second, i) <= INT16_MAX),         \
                  DT_NODE_PATH(layer) ": the mouse key at position " #i                             \

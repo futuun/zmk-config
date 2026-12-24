@@ -1,0 +1,53 @@
+From 601309a003ecd42c2ba2377b060130cd4fc50b7f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 06:26:13 +0100
+Subject: [PATCH] Find every input of a split peripheral
+
+With two or more zmk,input-split on a peripheral, the central took the CCC
+of the second one for the CPF of the first, and never found the second.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ app/src/split/bluetooth/central.c | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/split/bluetooth/central.c b/app/src/split/bluetooth/central.c
+index b4b61ce7..2401cdac 100644
+--- a/app/src/split/bluetooth/central.c
++++ b/app/src/split/bluetooth/central.c
+@@ -554,6 +554,9 @@ static uint8_t split_central_chrc_discovery_func(struct bt_conn *conn,
+         return BT_GATT_ITER_STOP;
+     }
+ 
++    const uint8_t searched_type = params->type;
++    const struct bt_uuid *searched_uuid = params->uuid;
++
+     LOG_DBG("[ATTRIBUTE] handle %u", attr->handle);
+     switch (params->type) {
+     case BT_GATT_DISCOVER_CHARACTERISTIC: {
+@@ -707,7 +710,21 @@ static uint8_t split_central_chrc_discovery_func(struct bt_conn *conn,
+     }
+ #endif // IS_ENABLED(CONFIG_ZMK_INPUT_SPLIT)
+ 
+-    return subscribed ? BT_GATT_ITER_STOP : BT_GATT_ITER_CONTINUE;
++    if (subscribed) {
++        return BT_GATT_ITER_STOP;
++    }
++
++    // One response can hold several attributes. When looking for something else from here on,
++    // start over, or the rest of this response would be taken for what we're looking for now.
++    if (params->type != searched_type || params->uuid != searched_uuid) {
++        int err = bt_gatt_discover(conn, params);
++        if (err) {
++            LOG_ERR("Failed to continue discovering the split service (err %d)", err);
++        }
++        return BT_GATT_ITER_STOP;
++    }
++
++    return BT_GATT_ITER_CONTINUE;
+ }
+ 
+ static uint8_t split_central_service_discovery_func(struct bt_conn *conn,
+-- 
+2.54.0 (Apple Git-157)
+

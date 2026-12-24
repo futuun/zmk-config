@@ -13,6 +13,7 @@
 
 #include <dt-bindings/zmk/matrix_transform.h>
 #include <physical_layouts.dtsi>
+#include <behaviors/behavior_hid_joystick_key_press.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
@@ -114,15 +115,31 @@
         oversample = <2>;
     };
 
-    /* Cursor and scroll speed from key depth, for &amv and &asc */
+    /* Cursor and scroll speed from key depth, for &ax */
     analog_mouse: analog_mouse {
         compatible = "thirzy,analog-mouse";
     };
 
-    /* 3D view movement, for &a3o, &a3p and &a3z. One message fits each 15 ms Bluetooth slot */
+    /* The same for the 3D view. One message fits each 15 ms Bluetooth slot */
     analog_3d: analog_3d {
         compatible = "thirzy,analog-mouse";
         period-ms = <15>;
+    };
+
+    /* Carry the left half's movement to the right half. ZMK can't tell when it has found input 0 */
+    split_inputs {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        split_mouse: input@1 {
+            compatible = "zmk,input-split";
+            reg = <1>;
+        };
+
+        split_3d: input@2 {
+            compatible = "zmk,input-split";
+            reg = <2>;
+        };
     };
 
     /* Node names kept to 8 characters: ZMK's split runs these by name */
@@ -133,62 +150,18 @@
             display-name = "Recalibrate keys";
         };
 
-        amv: amv {
-            compatible = "thirzy,behavior-analog-mouse";
+        ax: ax {
+            compatible = "thirzy,behavior-analog-axis";
             #binding-cells = <1>;
-            analog-mouse = <&analog_mouse>;
-            x-input-code = <INPUT_REL_X>;
-            y-input-code = <INPUT_REL_Y>;
-            display-name = "Analog mouse move";
+            mouse = <&analog_mouse>;
+            view = <&analog_3d>;
+            display-name = "Analog axis";
         };
 
-        asc: asc {
-            compatible = "thirzy,behavior-analog-mouse";
-            #binding-cells = <1>;
-            analog-mouse = <&analog_mouse>;
-            x-input-code = <INPUT_REL_HWHEEL>;
-            y-input-code = <INPUT_REL_WHEEL>;
-            display-name = "Analog scroll";
-        };
-
-        /* Axes as the Fusion plugin has them, see docs/3d-mouse.md */
-        a3o: a3o {
-            compatible = "thirzy,behavior-analog-mouse";
-            #binding-cells = <1>;
-            analog-mouse = <&analog_3d>;
-            x-input-code = <INPUT_REL_RZ>;
-            y-input-code = <INPUT_REL_RX>;
-            display-name = "3D orbit";
-        };
-
-        a3p: a3p {
-            compatible = "thirzy,behavior-analog-mouse";
-            #binding-cells = <1>;
-            analog-mouse = <&analog_3d>;
-            x-input-code = <INPUT_REL_X>;
-            y-input-code = <INPUT_REL_Z>;
-            display-name = "3D pan";
-        };
-
-        a3z: a3z {
-            compatible = "thirzy,behavior-analog-mouse";
-            #binding-cells = <1>;
-            analog-mouse = <&analog_3d>;
-            x-input-code = <INPUT_REL_RY>;
-            y-input-code = <INPUT_REL_Y>;
-            display-name = "3D roll and zoom";
-        };
-
-        a3b: a3b {
-            compatible = "zmk,behavior-hid-joystick-key-press";
-            #binding-cells = <1>;
-            display-name = "3D mouse button";
-        };
-
-        aspd: aspd {
+        spd: spd {
             compatible = "thirzy,behavior-analog-speed";
             #binding-cells = <1>;
-            display-name = "Analog speed";
+            display-name = "Speed";
         };
 
         /* Not for the keymap: tells the left half which layers are active */

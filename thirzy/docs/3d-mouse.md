@@ -15,20 +15,18 @@ settings and pair it again. Otherwise the computer doesn't notice the joystick.
 
 ## In the keymap
 
-| Behavior | Directions |
-|---|---|
-| `&a3o` orbits | `ORBIT_LEFT`, `ORBIT_RIGHT`, `ORBIT_UP`, `ORBIT_DOWN` |
-| `&a3p` pans | `PAN_LEFT`, `PAN_RIGHT`, `PAN_UP`, `PAN_DOWN` |
-| `&a3z` zooms and rolls | `ZOOM_IN`, `ZOOM_OUT`, `ROLL_LEFT`, `ROLL_RIGHT` |
-| `&a3b` is a joystick button | `0` fits the view in Fusion, `1` goes to the home view |
+- `&ax` moves the view: `&ax ORBIT_LEFT`, `&ax PAN_UP`, `&ax ZOOM_IN`, `&ax ROLL_RIGHT`.
+  Combine directions like this: `&ax (ORBIT_LEFT | ZOOM_IN)`.
+- `&jskp` presses a joystick button. In Fusion, `&jskp VIEW_FIT` fits the view and
+  `&jskp VIEW_HOME` goes to the home view.
 
-The directions are in `dt-bindings/thirzy/view_3d.h`.
+All the names are in `dt-bindings/thirzy/axis.h`.
 
-These keys work like mouse keys:
+The `&ax` keys work like mouse keys:
 
 - Their speed is in `repeat-per-second`, see [key-repeat.md](key-repeat.md). They can go up
-  to about 8000 per second, `&aspd` included.
-- `&aspd` slows them down.
+  to about 8000 per second, `&spd` included.
+- `&spd` slows them down.
 - Give them an actuation of 0 and no rapid trigger, and make opposite keys a decelerating
   pair, see [key-feel.md](key-feel.md).
-- On a split keyboard, they have to be on the half that runs the keymap.
+- They work on both halves of a split keyboard.

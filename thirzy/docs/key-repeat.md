@@ -5,7 +5,7 @@ less deep, it's slower.
 
 - **Keys that type** repeat that many times per second. At half the depth, they repeat
   half as often.
-- **Mouse and scroll keys** (`&amv`, `&asc`) move that many units per second. Their speed
+- **Mouse and scroll keys** (`&ax`) move that many units per second. Their speed
   grows with the square of depth, which makes small movements easier. The curve is
   set in `&analog_mouse`.
 
@@ -57,13 +57,15 @@ Two more settings go in `&kscan0`, next to the default:
 - `repeat-tap-ms = <175>`: with `repeat-after-tap`, the longest time between the two
   presses.
 
-On a split keyboard, only the half that runs the keymap knows how deep its keys are. Keys
-on the other half always repeat at full speed, and can't move the mouse.
+On a split keyboard, `&ax` keys work on both halves. The half that doesn't run the keymap
+needs a `zmk,input-split` per `thirzy,analog-mouse` to send its movement over, see
+`split_mouse` in the Thirzy's shield (`boards/shields/thirzy/`). Keys that type always
+repeat at full speed on that half: the keymap doesn't know how deep they are.
 
 ## Slower and faster
 
-Hold `&aspd 25` and everything goes at 25 percent of its speed: key repeat, mouse and
-scrolling. `&aspd 200` doubles it. With several held, the last one pressed counts. Keys
+Hold `&spd 25` and everything goes at 25 percent of its speed: key repeat, mouse and
+scrolling. `&spd 200` doubles it. With several held, the last one pressed counts. Keys
 never repeat more than 100 times per second.
 
 ## What repeats
@@ -72,7 +74,7 @@ never repeat more than 100 times per second.
   held, a Polish L repeats `Ł`. Let go of Shift and it goes on with `ł`, let go of
   Option too and it's `l`.
 - The last key pressed. Another key stops it, and when you let that one go, the first
-  one starts again after the delay. Modifiers, mouse keys and `&aspd` don't stop it.
+  one starts again after the delay. Modifiers, mouse keys and `&spd` don't stop it.
 - Nothing after a layer change, until you press the key again.
 
 ## Home-row mods

@@ -11,10 +11,11 @@
 #include <zephyr/device.h>
 
 /*
- * Move while the key at a keymap position on this half is held. x and y are
- * the speeds at full depth, in units per second, sent as x_code and y_code.
+ * Move while the key at a keymap position on this half is held, at speed units
+ * per second at full depth, sent as code. Once per axis the key moves.
  */
-void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint16_t x_code,
-                               uint16_t y_code, int16_t x, int16_t y);
+void thirzy_analog_mouse_press(const struct device *dev, uint32_t position, uint16_t code,
+                               int16_t speed);
 
+/* All axes of the key */
 void thirzy_analog_mouse_release(const struct device *dev, uint32_t position);

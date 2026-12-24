@@ -21,11 +21,16 @@
         ;
 };
 
-/* Mouse movement to the host. Only this half has mouse keys */
+/* Movement to the host, from the keys on both halves */
 / {
     analog_mouse_listener {
         compatible = "zmk,input-listener";
         device = <&analog_mouse>;
+    };
+
+    split_mouse_listener {
+        compatible = "zmk,input-listener";
+        device = <&split_mouse>;
     };
 
     /* The 3D mouse is a joystick of its own next to the keyboard */
@@ -50,9 +55,15 @@
         input-processors = <&to_joystick>;
     };
 
-    a3b_listener {
+    split_3d_listener {
         compatible = "zmk,input-listener";
-        device = <&a3b>;
+        device = <&split_3d>;
+        input-processors = <&to_joystick>;
+    };
+
+    jskp_listener {
+        compatible = "zmk,input-listener";
+        device = <&jskp>;
         input-processors = <&to_joystick>;
     };
 };

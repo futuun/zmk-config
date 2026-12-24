@@ -4,7 +4,7 @@ One step at a time, each tried on the keyboard before the next. Nothing gets
 committed unless the user asks. Builds on steps 4-8 of PLAN.md.
 
 Each step gets user docs as it's built, in `thirzy/docs/`: the Hall code becomes
-a module of its own (step 6), and they move with it (the user, 2026-12-24).
+a module of its own (step 7), and they move with it (the user, 2026-12-24).
 
 ## Where it stands (2026-12-24, uncommitted)
 
@@ -26,13 +26,28 @@ a module of its own (step 6), and they move with it (the user, 2026-12-24).
 - **The user's additions to step 4 work too** (2026-12-24): one speed per key, at full depth, the rest
   in proportion; a default for every key that types; mouse and scroll speeds in the same
   list; repeat's defaults in `&kscan0`, like the others;
-  `&aspd` for key repeat too.
+  `&spd` for key repeat too.
 - **Rapid trigger on held keys is built, not tried yet**: `rapid-trigger-always` per key,
   `default-rapid-trigger-always` for all, off in the user's keymap.
 - **Step 5, the 3D mouse, works in Fusion** with badjeff's add-in, over Bluetooth on the nRF54
   (the user, 2026-12-24). `&to 5` on FUNCTION opens its layer. A hold-tap there (`&mo 5`
   after 200 ms, or space) never opened it on the keyboard, though it did in QEMU. The cause
   wasn't found; one guess is rapid trigger letting go within the 200 ms.
+- **The 3D keys work on the left half too** (the user, 2026-12-24: mouse in the right hand,
+  3D mouse in the left). `split_3d` (`zmk,input-split`) sends the movement over, one message
+  per axis every 15 ms, and `&spd` runs on both halves. 3D keys held on both halves at once
+  lag a little, fine for the user: together they likely send more than the add-in reads.
+  - The layers are only for trying things out for now (the user), so the 3D layer's other
+    keys can wait. It needs no Shift: orbit has its own keys.
+- **One behavior for all movement works** (the user's idea, 2026-12-24):
+  `&ax` for `&amv`, `&asc`, `&a3o`, `&a3p` and `&a3z`, `&spd` for `&aspd`, `&jskp` for `&a3b`
+  (badjeff's name). Directions are bits, so one key can combine them.
+- **Mouse and scroll work on the left half too**, no different from the right (the user,
+  2026-12-24). `split_mouse`, every 7 ms
+  instead of 5, for the 7.5 ms slots between the halves. The `L MOUSE` layer is for trying it.
+  - ZMK only found the first of two inputs on a half, as on the Kyria. Patched
+    (`config/zephyr/patches/zmk/split-inputs.patch`), could go upstream. The module needs
+    the fix in ZMK for this.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -74,7 +89,7 @@ keymap {
   - It goes back to the default layer when the link drops. ZMK doesn't tell when
     it's back, so while another layer is active the right half sends again every
     5 s.
-- `&amv`/`&asc` lost their own `actuation-percent`; FUNCTION's list has their 0.
+- The mouse keys lost their own `actuation-percent`; FUNCTION's list has their 0.
 - The next lists go in `thirzy,keymap.yaml` and `thirzy/src/key_lists.c`.
 
 ## 2. Rapid trigger (`hall_keys.c`, built)
@@ -134,8 +149,8 @@ keymap {
   need them).
 - `default-repeat-per-second` is for all keys that type, off here. It leaves modifiers,
   mouse buttons and layer keys alone: a repeat would let go of them.
-- `&amv`/`&asc` take their speed from the same list, and only the direction from their
-  parameter. They keep their own curve, the square of depth.
+- `&ax` takes its speed from the same list, and only the direction from its
+  parameter. It keeps its own curve, the square of depth.
 - Home-row mods: a repeat hands the key back to the hold-tap with the time it was really
   pressed, so it counts as a quick tap and comes out at once.
 - `&uc` sends its digits through ZMK's queue (at once here, 25 ms per character with its default delays), so a repeat waits
@@ -153,7 +168,7 @@ keymap {
 
 The user wants to steer CAD with key depth. How to use it: `thirzy/docs/3d-mouse.md`.
 `analog_mouse.c` runs twice, for the mouse and for the 3D axes. Checked in QEMU: speeds,
-two axes at once, `&aspd`.
+two axes at once, `&spd`.
 
 - **Base: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
   user's pick). Six axes and 16 buttons as a joystick or a multi-axis controller, next to
@@ -169,11 +184,20 @@ two axes at once, `&aspd`.
   its Bluetooth part untested. The whole keyboard would take on 3Dconnexion's ids, so only
   for personal use.
 - An axis is two keys, the depth of one minus the other's, like decelerating SOCD. Six axes
-  are 12 keys. All on the right half: the left one's depths don't reach it.
+  are 12 keys.
 - One message every 15 ms is enough, and Bluetooth has room for it.
 - macOS takes the joystick as a second device next to the keyboard, once paired again.
 
-## 6. Its own module
+## 6. Home-row mods by depth or speed
+
+Before the move, so it's easier to experiment (the user). Not by bottoming out: that
+happens often while typing on these linear switches. The user's idea is the speed of the
+press, since a deliberate modifier press may differ from typing. The recorded strokes
+can show whether it does.
+
+Several actions on one key by depth: no, a gimmick (the user).
+
+## 7. Its own module
 
 - Move the scan, `hall_keys`, analog mouse, recalibration and simulator into
   their own module, with `docs/` and what `thirzy/README.md` says about them. Key repeat
@@ -181,11 +205,3 @@ two axes at once, `&aspd`.
 - Make its parts optional (the user): the scan with actuation, rapid trigger and SOCD always
   in, and key repeat, mouse and 3D mouse each with a switch. Key repeat is the one that can't
   be left out today. It's for clarity, not size: all of it is under 20 kB.
-
-## 7. Home-row mods by depth or speed
-
-Last (the user). Not by bottoming out: that happens often while typing on these linear
-switches. The user's idea is the speed of the press, since a deliberate modifier press may
-differ from typing. The recorded strokes can show whether it does.
-
-Several actions on one key by depth: no, a gimmick (the user).

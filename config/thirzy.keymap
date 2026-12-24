@@ -12,7 +12,7 @@
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/pointing.h>
 #include <dt-bindings/thirzy/keymap.h>
-#include <dt-bindings/thirzy/view_3d.h>
+#include <dt-bindings/thirzy/axis.h>
 
 // Key feel, both halves, in percent of each key's travel (57 is 2.0 mm of
 // 3.5); see thirzy/dts/bindings/kscan/thirzy,kscan-hall-matrix.yaml for the rest.
@@ -246,10 +246,10 @@
             display-name = "FUNCTION";
 
             bindings = <
-                &to 4     &aspd 10  &aspd 25  &aspd 200 &kp C_VOL_UP    &kp C_NEXT &asc SCRL_RIGHT &asc SCRL_UP   &asc SCRL_DOWN &asc SCRL_LEFT
-                &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &amv MOVE_LEFT  &amv MOVE_DOWN &amv MOVE_UP   &amv MOVE_RIGHT
-                &kp LCTRL &kp LALT  &kp LGUI  &kp LSHFT &kp C_MUTE      &kp C_PREV &kp LEFT       &kp DOWN      &kp UP        &kp RIGHT
-                                    &ack      &to 0     &to 5           &erase     &to 0          &quote
+                &to 4     &spd 10   &spd 25   &spd 200  &kp C_VOL_UP    &kp C_NEXT &ax SCROLL_RIGHT &ax SCROLL_UP  &ax SCROLL_DOWN &ax SCROLL_LEFT
+                &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &ax MOUSE_LEFT   &ax MOUSE_DOWN &ax MOUSE_UP    &ax MOUSE_RIGHT
+                &kp LCTRL &kp LALT  &kp LGUI  &kp LSHFT &kp C_MUTE      &kp C_PREV &kp LEFT         &kp DOWN       &kp UP          &kp RIGHT
+                                    &ack      &to 0     &to 5           &erase     &to 0            &quote
             >;
 
             // The mouse and scroll keys at 0: as shallow as noise allows
@@ -273,7 +273,7 @@
                 _ _ _ _ _    _ 5 6 6 5
                     _ _ _    _ _ _
             >;
-            // Scroll, mouse, arrows. Hold &aspd N for N percent of these speeds
+            // Scroll, mouse, arrows. Hold &spd N for N percent of these speeds
             repeat-per-second = <
                 _ _ _ _ _    _   25   25   25   25
                 _ _ _ _ _    _ 1200 1200 1200 1200
@@ -317,40 +317,78 @@
         };
 
         // From FUNCTION, for CAD (thirzy/docs/3d-mouse.md): roll and zoom,
-        // orbit, pan. &a3b 0 fits the view, &a3b 1 goes to the home view
+        // orbit, pan. The halves mirror each other, so a finger does the same on
+        // both hands. &jskp are joystick buttons, for Fusion
         three_d {
             display-name = "3D";
 
             bindings = <
-                &trans &trans &trans &trans &trans    &a3b 0 &a3z ROLL_LEFT  &a3z ZOOM_IN    &a3z ZOOM_OUT &a3z ROLL_RIGHT
-                &trans &trans &trans &trans &trans    &a3b 1 &a3o ORBIT_LEFT &a3o ORBIT_DOWN &a3o ORBIT_UP &a3o ORBIT_RIGHT
-                &trans &trans &trans &trans &trans    &trans &a3p PAN_LEFT   &a3p PAN_DOWN   &a3p PAN_UP   &a3p PAN_RIGHT
-                              &trans &trans &trans    &trans &trans &trans
+                &ax ROLL_RIGHT  &ax ZOOM_OUT &ax ZOOM_IN    &ax ROLL_LEFT  &jskp VIEW_FIT     &jskp VIEW_FIT  &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
+                &ax ORBIT_RIGHT &ax ORBIT_UP &ax ORBIT_DOWN &ax ORBIT_LEFT &jskp VIEW_HOME    &jskp VIEW_HOME &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
+                &ax PAN_RIGHT   &ax PAN_UP   &ax PAN_DOWN   &ax PAN_LEFT   &trans             &trans          &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
+                                             &trans         &trans         &to 6              &trans          &trans         &trans
             >;
 
             actuation-percent = <
-                _ _ _ _ _    _ 0 0 0 0
-                _ _ _ _ _    _ 0 0 0 0
-                _ _ _ _ _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
                     _ _ _    _ _ _
             >;
             rapid-trigger-percent = <
-                _ _ _ _ _    _ 0 0 0 0
-                _ _ _ _ _    _ 0 0 0 0
-                _ _ _ _ _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
                     _ _ _    _ _ _
             >;
             socd-pair = <
-                _ _ _ _ _    _ 7 8 8 7
-                _ _ _ _ _    _ 3 4 4 3
-                _ _ _ _ _    _ 9 10 10 9
+                7 8 8 7 _    _ 7 8 8 7
+                3 4 4 3 _    _ 3 4 4 3
+                9 10 10 9 _    _ 9 10 10 9
                     _ _ _    _ _ _
             >;
             repeat-per-second = <
-                _ _ _ _ _    _ 1000 4000 4000 1000
-                _ _ _ _ _    _ 2000 2000 2000 2000
-                _ _ _ _ _    _ 5000 5000 5000 5000
-                    _ _ _    _    _    _
+                1000 4000 4000 1000 _    _ 1000 4000 4000 1000
+                2000 2000 2000 2000 _    _ 2000 2000 2000 2000
+                5000 5000 5000 5000 _    _ 5000 5000 5000 5000
+                          _    _    _    _ _    _
+            >;
+        };
+
+        // From 3D, for trying the mouse on the left half: scroll, mouse, buttons
+        left_mouse {
+            display-name = "L MOUSE";
+
+            bindings = <
+                &ax SCROLL_LEFT &ax SCROLL_DOWN &ax SCROLL_UP  &ax SCROLL_RIGHT &trans    &trans &trans &trans &trans &trans
+                &ax MOUSE_RIGHT &ax MOUSE_UP    &ax MOUSE_DOWN &ax MOUSE_LEFT   &trans    &trans &trans &trans &trans &trans
+                &spd 25         &mkp MCLK       &mkp RCLK      &mkp LCLK        &trans    &trans &trans &trans &trans &trans
+                                                &trans         &to 0            &to 5     &trans &trans &trans
+            >;
+
+            actuation-percent = <
+                0 0 0 0 _    _ _ _ _ _
+                0 0 0 0 _    _ _ _ _ _
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            rapid-trigger-percent = <
+                0 0 0 0 _    _ _ _ _ _
+                0 0 0 0 _    _ _ _ _ _
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            socd-pair = <
+                1 2 2 1 _    _ _ _ _ _
+                3 4 4 3 _    _ _ _ _ _
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            repeat-per-second = <
+                  25   25   25   25 _    _ _ _ _ _
+                1200 1200 1200 1200 _    _ _ _ _ _
+                   _    _    _    _ _    _ _ _ _ _
+                             _    _ _    _ _ _
             >;
         };
     };

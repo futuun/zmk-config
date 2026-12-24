@@ -810,7 +810,7 @@ static void apply_settings(void) {
 
 /*
  * Called with the lock held, before the scan's presses go out: ZMK handles a
- * press at once, on a higher-priority thread, and &amv reads its depth then.
+ * press at once, on a higher-priority thread, and &ax reads its depth then.
  * Keys above their release depth count as 0.
  */
 static void update_depths(void) {
