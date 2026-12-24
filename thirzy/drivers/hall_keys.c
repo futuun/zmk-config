@@ -72,8 +72,9 @@ void hall_log(char level, const char *fmt, ...);
 #define ZERO_AFTER_MS 30000
 
 /*
- * Rapid trigger only acts this long after a press. After that the key is
- * being held (Shift on the home row, say), and easing off must not let it go.
+ * Unless it's set to always, rapid trigger only acts this long after a press.
+ * After that the key is being held (Shift on the home row, say), and easing off
+ * must not let it go.
  */
 #define RAPID_MS 200
 /*
@@ -354,6 +355,7 @@ void hall_key_reset(struct hall_keys *hk, int k, int32_t rest, int64_t now) {
     key->grew = false;
     key->press_percent = key->next_press;
     key->rapid_percent = key->next_rapid;
+    key->rapid_always = key->next_always;
     key->socd = key->next_socd;
     key->rapid_up = false;
     key->rearm = false;
@@ -374,8 +376,9 @@ void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t percent) {
     hk->keys[k].next_press = percent;
 }
 
-void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent) {
+void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent, bool always) {
     hk->keys[k].next_rapid = percent;
+    hk->keys[k].next_always = always;
 }
 
 void hall_key_set_socd(struct hall_keys *hk, int k, uint8_t pair) {
@@ -626,6 +629,7 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
 
         if (!key->pressed) {
             key->socd = key->next_socd;
+            key->rapid_always = key->next_always;
         }
         if (!key->pressed &&
             (key->press_percent != key->next_press || key->rapid_percent != key->next_rapid)) {
@@ -641,7 +645,8 @@ bool hall_keys_process(struct hall_keys *hk, const uint16_t *raw, int64_t now) {
         int32_t release_at = key->release_at;
         int32_t press_at = key->press_at;
 
-        if (key->pressed && key->rapid_percent && now - key->pressed_at < RAPID_MS) {
+        if (key->pressed && key->rapid_percent &&
+            (key->rapid_always || now - key->pressed_at < RAPID_MS)) {
             key->turn = max32(key->turn, d);
             release_at = max32(release_at, rapid_release_at(key));
         } else if (key->rapid_up && d > key->release_at) {

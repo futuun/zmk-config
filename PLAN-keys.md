@@ -4,7 +4,7 @@ One step at a time, each tried on the keyboard before the next. Nothing gets
 committed unless the user asks. Builds on steps 4-8 of PLAN.md.
 
 Each step gets user docs as it's built, in `thirzy/docs/`: the Hall code becomes
-a module of its own (step 5), and they move with it (the user, 2026-12-24).
+a module of its own (step 6), and they move with it (the user, 2026-12-24).
 
 ## Where it stands (2026-12-24, uncommitted)
 
@@ -27,6 +27,8 @@ a module of its own (step 5), and they move with it (the user, 2026-12-24).
   in proportion; a default for every key that types; mouse and scroll speeds in the same
   list; repeat's defaults in `&kscan0`, like the others;
   `&aspd` for key repeat too.
+- **Rapid trigger on held keys is built, not tried yet**: `rapid-trigger-always` per key,
+  `default-rapid-trigger-always` for all, off in the user's keymap.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -143,9 +145,39 @@ keymap {
   Delete to Backspace, a letter typed during Backspace, arrows with SOCD's order, Shift
   added to a repeating arrow, a layer change.
 
-## 5. Later
+## 5. 3D mouse and gamepad
+
+The user wants to steer CAD with key depth. Looked into on 2026-12-24, nothing built.
+
+- **Base: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
+  user's pick). Six axes and 16 buttons as a joystick or a multi-axis controller, next to
+  the keyboard, with its own Bluetooth service. It takes input events, so it needs only
+  a behavior that sends key depth as an axis. The keyboard keeps its own name and ids.
+  - Send the depths as `INPUT_EV_REL`: it reads `INPUT_EV_ABS` but never sends them on.
+  - His Fusion add-in and Blender extension read such a device, and so does SolidCraft.
+    His web page shows the axes through the browser's gamepad API.
+  - The repo has no license: ask him before the public module depends on it.
+- **Other way: pretend to be a 3Dconnexion SpaceMouse**, for apps that only take their
+  driver. [Luix333/zmk-spacemouse](https://github.com/Luix333/zmk-spacemouse) (MIT) does it,
+  its Bluetooth part untested. The whole keyboard would take on 3Dconnexion's ids, so only
+  for personal use.
+- An axis is two keys, the depth of one minus the other's, like decelerating SOCD. Six axes
+  are 12 keys. All on the right half: the left one's depths don't reach it.
+- One message every 15 ms is enough, and Bluetooth has room for it.
+- First test: does macOS take a second HID service from this keyboard? Pair again, since
+  Macs remember a keyboard's services.
+- Open: which CAD app.
+
+## 6. Its own module
 
 - Move the scan, `hall_keys`, analog mouse, recalibration and simulator into
-  their own module once 1-3 have settled, with `docs/` and what `thirzy/README.md`
-  says about them. Key repeat goes along.
-- Different actions at different depths (home-row mods): worth exploring, last.
+  their own module, with `docs/` and what `thirzy/README.md` says about them. Key repeat
+  goes along.
+
+## 7. Home-row mods by depth or speed
+
+Last (the user). Not by bottoming out: that happens often while typing on these linear
+switches. The user's idea is the speed of the press, since a deliberate modifier press may
+differ from typing. The recorded strokes can show whether it does.
+
+Several actions on one key by depth: no, a gimmick (the user).

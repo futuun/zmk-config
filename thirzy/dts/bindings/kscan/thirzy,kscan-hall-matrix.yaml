@@ -103,6 +103,12 @@ properties:
       percent of its travel, unless its layer sets another one. 0 is off. See
       docs/key-feel.md.
 
+  default-rapid-trigger-always:
+    type: boolean
+    description: |
+      Rapid trigger also lets go of keys held for longer than 200 ms, unless
+      their layer says otherwise.
+
   default-repeat-per-second:
     type: int
     default: 0

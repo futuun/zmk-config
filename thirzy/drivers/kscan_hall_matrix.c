@@ -89,6 +89,7 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1, "Exactly one Hall matr
 #define OVERSAMPLE DT_PROP(NODE, oversample)
 #define DEFAULT_ACTUATION_PERCENT DT_PROP(NODE, default_actuation_percent)
 #define DEFAULT_RAPID_PERCENT DT_PROP(NODE, default_rapid_trigger_percent)
+#define DEFAULT_RAPID_ALWAYS DT_PROP(NODE, default_rapid_trigger_always)
 
 BUILD_ASSERT(KEYS <= HALL_KEYS_MAX, "Too many keys");
 BUILD_ASSERT(ROWS <= ARRAY_SIZE(NRF_SAADC->CH), "One SAADC channel per row");
@@ -145,11 +146,12 @@ static const uint32_t transform_map[] = DT_PROP(TRANSFORM, map);
 static atomic_t depth[KEYS];
 
 /*
- * Settings each key should have: actuation and rapid trigger in percent, SOCD
- * pair (-1: the default). Set without the lock
+ * Settings each key should have: actuation and rapid trigger in percent, rapid
+ * trigger always or not, SOCD pair (-1: the default). Set without the lock
  */
 static atomic_t want_actuation[KEYS];
 static atomic_t want_rapid[KEYS];
+static atomic_t want_rapid_always[KEYS];
 static atomic_t want_socd[KEYS];
 static atomic_t settings_changed;
 
@@ -782,6 +784,10 @@ void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent) {
     set_value(want_rapid, position, percent);
 }
 
+void thirzy_hall_matrix_set_rapid_trigger_always(uint32_t position, int always) {
+    set_value(want_rapid_always, position, always);
+}
+
 void thirzy_hall_matrix_set_socd_pair(uint32_t position, int pair) {
     set_value(want_socd, position, pair);
 }
@@ -793,8 +799,11 @@ static void apply_settings(void) {
 
         hall_key_set_actuation(&hall.keys, k, percent < 0 ? DEFAULT_ACTUATION_PERCENT : percent);
 
+        int always = (int)atomic_get(&want_rapid_always[k]);
+
         percent = (int)atomic_get(&want_rapid[k]);
-        hall_key_set_rapid_trigger(&hall.keys, k, percent < 0 ? DEFAULT_RAPID_PERCENT : percent);
+        hall_key_set_rapid_trigger(&hall.keys, k, percent < 0 ? DEFAULT_RAPID_PERCENT : percent,
+                                   always < 0 ? DEFAULT_RAPID_ALWAYS : always);
         hall_key_set_socd(&hall.keys, k, MAX((int)atomic_get(&want_socd[k]), 0));
     }
 }

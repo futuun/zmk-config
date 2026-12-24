@@ -21,6 +21,12 @@ child-binding:
       description: |
         How far each key has to come up to release, and go down to press
         again. 0 is off, _ is the kscan's default-rapid-trigger-percent.
+    rapid-trigger-always:
+      type: array
+      description: |
+        1 for keys that rapid trigger also lets go of after they were held
+        for longer than 200 ms, 0 for keys it doesn't. _ is the kscan's
+        default-rapid-trigger-always.
     socd-pair:
       type: array
       description: |

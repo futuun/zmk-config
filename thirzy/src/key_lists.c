@@ -116,6 +116,7 @@
 #define CHECK_LAYER(layer)                                                                         \
     CHECK_LIST(layer, actuation_percent, "actuation-percent")                                      \
     CHECK_LIST(layer, rapid_trigger_percent, "rapid-trigger-percent")                              \
+    CHECK_LIST(layer, rapid_trigger_always, "rapid-trigger-always")                                \
     CHECK_LIST(layer, socd_pair, "socd-pair")                                                      \
     CHECK_LEN(layer, repeat_per_second, "repeat-per-second")                                       \
     CHECK_LIST(layer, repeat_after_tap, "repeat-after-tap")                                        \
@@ -127,6 +128,7 @@ ZMK_KEYMAP_LAYERS_FOREACH(CHECK_LAYER)
 #define LIST(layer, list) DT_PROP_OR(layer, list, {[0 ... ZMK_KEYMAP_LEN - 1] = KEY_UNSET})
 #define ACTUATION(layer) LIST(layer, actuation_percent)
 #define RAPID_TRIGGER(layer) LIST(layer, rapid_trigger_percent)
+#define RAPID_ALWAYS(layer) LIST(layer, rapid_trigger_always)
 #define SOCD(layer) LIST(layer, socd_pair)
 #define PER_SECOND(layer) LIST(layer, repeat_per_second)
 
@@ -134,6 +136,8 @@ static const uint16_t actuation[ZMK_KEYMAP_LAYERS_LEN][ZMK_KEYMAP_LEN] = {
     ZMK_KEYMAP_LAYERS_FOREACH_SEP(ACTUATION, (, ))};
 static const uint16_t rapid_trigger[ZMK_KEYMAP_LAYERS_LEN][ZMK_KEYMAP_LEN] = {
     ZMK_KEYMAP_LAYERS_FOREACH_SEP(RAPID_TRIGGER, (, ))};
+static const uint16_t rapid_always[ZMK_KEYMAP_LAYERS_LEN][ZMK_KEYMAP_LEN] = {
+    ZMK_KEYMAP_LAYERS_FOREACH_SEP(RAPID_ALWAYS, (, ))};
 static const uint16_t socd[ZMK_KEYMAP_LAYERS_LEN][ZMK_KEYMAP_LEN] = {
     ZMK_KEYMAP_LAYERS_FOREACH_SEP(SOCD, (, ))};
 static const uint16_t per_second[ZMK_KEYMAP_LAYERS_LEN][ZMK_KEYMAP_LEN] = {
@@ -177,6 +181,8 @@ static void use_layers(uint32_t layers) {
     for (uint32_t position = 0; position < ZMK_KEYMAP_LEN; position++) {
         thirzy_hall_matrix_set_actuation(position, find_value(actuation, layers, position));
         thirzy_hall_matrix_set_rapid_trigger(position, find_value(rapid_trigger, layers, position));
+        thirzy_hall_matrix_set_rapid_trigger_always(position,
+                                                    find_value(rapid_always, layers, position));
         thirzy_hall_matrix_set_socd_pair(position, find_value(socd, layers, position));
     }
 }

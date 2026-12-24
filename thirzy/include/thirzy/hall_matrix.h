@@ -40,5 +40,8 @@ void thirzy_hall_matrix_set_actuation(uint32_t position, int percent);
 /** The same for rapid trigger (0: off, -1: default-rapid-trigger-percent). */
 void thirzy_hall_matrix_set_rapid_trigger(uint32_t position, int percent);
 
+/** The same for rapid trigger on a held key (1: yes, 0: no, -1: default-rapid-trigger-always). */
+void thirzy_hall_matrix_set_rapid_trigger_always(uint32_t position, int always);
+
 /** The same for the number of the key's SOCD pair (0 or -1: none). */
 void thirzy_hall_matrix_set_socd_pair(uint32_t position, int pair);

@@ -412,7 +412,7 @@ static void setup_rapid(const char *name) {
     setup(name);
     keystroke(0);
     idle_for(6000);
-    hall_key_set_rapid_trigger(&hk, 0, 10);
+    hall_key_set_rapid_trigger(&hk, 0, 10, false);
     scan();
     n_events = 0;
 }
@@ -480,6 +480,35 @@ static void test_rapid_hold(void) {
            "releases at %.0f um, its normal point", events[1].depth_um);
 }
 
+static void test_rapid_always(void) {
+    setup_rapid("Rapid trigger 10%, always: a held key also lets go");
+    hall_key_set_rapid_trigger(&hk, 0, 10, true);
+    scan();
+    move_to(0, 100, 30);
+    idle_for(5000);
+    expect(keys[0].pressed && n_events == 1, "held for 5 s: still down");
+    move_to(0, 80, 40);
+    expect(!keys[0].pressed && fabs(100 * events[1].depth_um / TRAVEL_UM - 90) <= 2.5,
+           "releases on the way up at %.1f%% (want 90)", 100 * events[1].depth_um / TRAVEL_UM);
+    idle_for(1000);
+    move_to(0, 95, 40);
+    expect(keys[0].pressed && n_events == 3, "back down: pressed again");
+    idle_for(1000);
+    move_to(0, 70, 1000);
+    expect(!keys[0].pressed && n_events == 4, "eased off over 1 s: let go");
+    move_to(0, 0, 40);
+    idle_for(50);
+
+    sim[0].noise = 4.6;
+    idle_for(40000);
+    hall_key_set_rapid_trigger(&hk, 0, 1, true);
+    scan();
+    n_events = 0;
+    move_to(0, 70, 30);
+    idle_for(60000);
+    expect(n_events == 1, "1%%, held still for 60 s: %d events (want the press)", n_events);
+}
+
 static void test_rapid_noise(void) {
     setup("Rapid trigger 1%: noise can't make a key flicker");
     for (int k = 0; k < KEYS; k++) {
@@ -488,7 +517,7 @@ static void test_rapid_noise(void) {
     }
     idle_for(40000);
     for (int k = 0; k < KEYS; k++) {
-        hall_key_set_rapid_trigger(&hk, k, 1);
+        hall_key_set_rapid_trigger(&hk, k, 1, false);
     }
     scan();
 
@@ -520,7 +549,7 @@ static void test_rapid_layer_change(void) {
     move_to(0, 75, 30);
     expect(!keys[0].pressed, "released at 75%%");
     int from = n_events;
-    hall_key_set_rapid_trigger(&hk, 0, 0);
+    hall_key_set_rapid_trigger(&hk, 0, 0, false);
     idle_for(100);
     move_to(0, 100, 30);
     expect(count_events(0, from) == 0, "no press until it has been up");
@@ -1127,6 +1156,7 @@ int main(int argc, char **argv) {
     test_rapid_trigger();
     test_rapid_bounce();
     test_rapid_hold();
+    test_rapid_always();
     test_rapid_noise();
     test_rapid_layer_change();
     test_socd();

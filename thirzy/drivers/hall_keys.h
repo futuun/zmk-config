@@ -47,6 +47,8 @@ struct hall_key {
     uint8_t next_press;    /* asked for: takes over once the key is up */
     uint8_t rapid_percent; /* rapid trigger: how far it turns to release or press (0: off) */
     uint8_t next_rapid;
+    bool rapid_always; /* also long after the press */
+    bool next_always;
     bool rapid_up;      /* rapid trigger released it, and it hasn't come up to release_at yet */
     int32_t turn;       /* deepest deflection since the press, or shallowest while rapid_up */
     int64_t pressed_at; /* ms */
@@ -127,9 +129,10 @@ void hall_key_set_actuation(struct hall_keys *hk, int k, uint8_t percent);
 
 /*
  * Rapid trigger for key k: it releases once it rises this much of its travel,
- * and presses again once it goes down as much. 0: off. Changes like actuation.
+ * and presses again once it goes down as much. 0: off. It only releases shortly
+ * after a press, unless always is set. Changes like actuation.
  */
-void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent);
+void hall_key_set_rapid_trigger(struct hall_keys *hk, int k, uint8_t percent, bool always);
 
 /*
  * Keys with the same number are opposites: while both are down, only one

@@ -42,7 +42,9 @@ you turned around. `0` turns it off.
   again above that depth.
 - It only works for the first 200 ms after each press. After that the key counts as
   held and releases at its normal point (about 35% above), so easing off doesn't let go of
-  Shift.
+  Shift. `default-rapid-trigger-always;` removes the 200 ms, so a held key also releases
+  as soon as it comes up. That suits games, where you stop walking by lifting a little.
+  Best set per key: not for home-row mods, or keys whose repeat you slow down by easing off.
 - Turn it off for mouse keys: there, coming up means slowing down.
 
 ## Per key and layer
@@ -66,6 +68,11 @@ you turned around. `0` turns it off.
                 _ _ _ _ _     _  _  _  _ _
                 ...
             >;
+            rapid-trigger-always = <
+                _ _ _ _ _     _  _  _  _ _
+                _ _ _ _ _     1  1  1  1 _
+                ...
+            >;
             socd-pair = <
                 _ _ _ _ _     1  2  2  1 _
                 _ _ _ _ _     _  _  _  _ _
@@ -85,6 +92,7 @@ key, in the same order as `bindings`. In `actuation-percent`:
   they go.
 
 In `rapid-trigger-percent`, `0` is off and `1` to `99` is how far the key has to move.
+In `rapid-trigger-always`, `1` is on and `0` is off.
 
 In `socd-pair`, `1` to `99` is the number of the pair, and `0` is none.
 
