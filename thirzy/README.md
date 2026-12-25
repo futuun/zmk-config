@@ -37,6 +37,7 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `docs/key-feel.md` | Actuation, rapid trigger and SOCD: settings for every key and per layer |
 | `docs/key-repeat.md` | Speed of key repeat, mouse and scrolling: settings for every key and per layer |
 | `docs/3d-mouse.md` | Moving a 3D view in CAD with the keys |
+| `docs/gamepad.md` | Gamepad sticks, triggers and buttons on the keys |
 | `boards/shields/thirzy/` | Shield: transform, physical layout, pins per half; its `boards/` has what depends on the XIAO |
 | `drivers/kscan_hall_matrix.c` | Scan: column EN lines, the SAADC with a TIMER and a PPI channel, scan thread, settings, debug logs |
 | `drivers/hall_keys.c` | Readings to presses and per-key calibration. No hardware, so it runs on the host too |
@@ -46,6 +47,9 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `src/key_repeat.c`, `src/repeat_keys.c` | Repeats held keys |
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_axis.c` | `&ax`: cursor, scroll and 3D movement from key depth |
+| `src/analog_stick.c`, `src/gamepad.c` | The gamepad: stick positions from key depth, and the device the computer sees |
+| `src/joystick.c` | The 3D mouse the computer sees |
+| `src/hid_device.c`, `src/behavior_hid_button.c` | What those two share: their Bluetooth service, and `&gkp` and `&jskp` |
 | `src/behavior_analog_speed.c` | `&spd`: hold for slower or faster repeat, mouse and scrolling |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 | `tests/key_repeat/` | Host tests of `repeat_keys.c` |

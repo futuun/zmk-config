@@ -1,0 +1,32 @@
+        // From FUNCTION, for trying the gamepad (thirzy/docs/gamepad.md). The
+        // sticks are on the home row, the halves mirror each other
+        game_pad {
+            display-name = "GAMEPAD";
+
+            bindings = <
+                &gkp PAD_LS       &gkp PAD_BACK  &gkp PAD_LB      &ax LTRIGGER     &trans            &trans         &ax RTRIGGER    &gkp PAD_RB     &gkp PAD_START &gkp PAD_RS
+                &ax LSTICK_RIGHT  &ax LSTICK_UP  &ax LSTICK_DOWN  &ax LSTICK_LEFT  &gkp PAD_SHARE    &gkp PAD_GUIDE &ax RSTICK_LEFT &ax RSTICK_DOWN &ax RSTICK_UP  &ax RSTICK_RIGHT
+                &gkp DPAD_RIGHT   &gkp DPAD_UP   &gkp DPAD_DOWN   &gkp DPAD_LEFT   &trans            &trans         &gkp PAD_A      &gkp PAD_B      &gkp PAD_X     &gkp PAD_Y
+                                                 &trans           &trans           &to 1             &trans         &trans          &trans
+            >;
+
+            // The sticks and triggers move as early as noise allows
+            actuation-percent = <
+                _ _ _ 0 _    _ 0 _ _ _
+                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            rapid-trigger-percent = <
+                _ _ _ 0 _    _ 0 _ _ _
+                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            socd-pair = <
+                _ _ _ _ _    _ _ _ _ _
+                3 4 4 3 _    _ 3 4 4 3
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+        };

@@ -6,6 +6,9 @@ description: |
   from dt-bindings/thirzy/axis.h. The speed at full depth is the key's
   repeat-per-second in its layer (thirzy,keymap).
 
+  A gamepad's sticks and triggers follow the key's depth instead, and have no
+  speed.
+
   Runs on the half the key is on, so its node name must fit ZMK's split
   behavior name (8 characters). Give its keys a shallow actuation in their
   layer (thirzy,keymap), so the movement starts early.
@@ -24,3 +27,8 @@ properties:
     type: phandle
     required: true
     description: The thirzy,analog-mouse that moves the 3D view.
+
+  stick:
+    type: phandle
+    required: true
+    description: The thirzy,analog-stick for a gamepad's sticks and triggers.

@@ -33,37 +33,14 @@
         device = <&split_mouse>;
     };
 
-    /* The 3D mouse is a joystick of its own next to the keyboard */
-    joysticks {
-        #address-cells = <1>;
-        #size-cells = <0>;
-
-        joystick@0 {
-            compatible = "zmk,hid-joystick";
-            reg = <0>;
-        };
+    /* Devices of their own next to the keyboard, if the keymap has keys for them */
+    joystick {
+        compatible = "thirzy,joystick";
+        inputs = <&analog_3d &split_3d>;
     };
 
-    to_joystick: to_joystick {
-        compatible = "zmk,input-processor-fwd-to-hid-joystick";
-        #input-processor-cells = <0>;
-    };
-
-    analog_3d_listener {
-        compatible = "zmk,input-listener";
-        device = <&analog_3d>;
-        input-processors = <&to_joystick>;
-    };
-
-    split_3d_listener {
-        compatible = "zmk,input-listener";
-        device = <&split_3d>;
-        input-processors = <&to_joystick>;
-    };
-
-    jskp_listener {
-        compatible = "zmk,input-listener";
-        device = <&jskp>;
-        input-processors = <&to_joystick>;
+    gamepad {
+        compatible = "thirzy,gamepad";
+        inputs = <&analog_stick &split_stick>;
     };
 };

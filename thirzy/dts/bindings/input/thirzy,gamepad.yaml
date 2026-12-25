@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Gamepad for the computer, over Bluetooth, while a layer with gamepad keys is
+  active. Goes on the half that runs the keymap.
+
+compatible: "thirzy,gamepad"
+
+properties:
+  inputs:
+    type: phandles
+    required: true
+    description: |
+      This half's thirzy,analog-stick, and the zmk,input-split that carries the
+      other half's.

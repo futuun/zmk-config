@@ -29,3 +29,7 @@
 &split_3d {
     device = <&analog_3d>;
 };
+
+&split_stick {
+    device = <&analog_stick>;
+};

@@ -13,7 +13,6 @@
 
 #include <dt-bindings/zmk/matrix_transform.h>
 #include <physical_layouts.dtsi>
-#include <behaviors/behavior_hid_joystick_key_press.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
@@ -126,6 +125,11 @@
         period-ms = <15>;
     };
 
+    /* A gamepad's sticks and triggers */
+    analog_stick: analog_stick {
+        compatible = "thirzy,analog-stick";
+    };
+
     /* Carry the left half's movement to the right half. ZMK can't tell when it has found input 0 */
     split_inputs {
         #address-cells = <1>;
@@ -139,6 +143,11 @@
         split_3d: input@2 {
             compatible = "zmk,input-split";
             reg = <2>;
+        };
+
+        split_stick: input@3 {
+            compatible = "zmk,input-split";
+            reg = <3>;
         };
     };
 
@@ -155,7 +164,20 @@
             #binding-cells = <1>;
             mouse = <&analog_mouse>;
             view = <&analog_3d>;
+            stick = <&analog_stick>;
             display-name = "Analog axis";
+        };
+
+        gkp: gkp {
+            compatible = "thirzy,behavior-gamepad-key-press";
+            #binding-cells = <1>;
+            display-name = "Gamepad button";
+        };
+
+        jskp: jskp {
+            compatible = "thirzy,behavior-joystick-key-press";
+            #binding-cells = <1>;
+            display-name = "3D mouse button";
         };
 
         spd: spd {

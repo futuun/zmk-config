@@ -9,14 +9,6 @@ config ZMK_SPLIT_ROLE_CENTRAL
 config BATTERY_CENTRAL_ON_RIGHT
     default y
 
-# The keyboard, and the 3D mouse's joystick
-if ZMK_USB
-
-config USB_HID_DEVICE_COUNT
-    default 2
-
-endif # ZMK_USB
-
 endif # SHIELD_THIRZY_RIGHT
 
 if SHIELD_THIRZY

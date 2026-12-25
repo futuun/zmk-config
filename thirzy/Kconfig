@@ -102,11 +102,37 @@ config THIRZY_ANALOG_MOUSE
     depends on DT_HAS_THIRZY_ANALOG_MOUSE_ENABLED
     depends on KSCAN_HALL_MATRIX && INPUT
 
+config THIRZY_ANALOG_STICK
+    bool
+    default y
+    depends on DT_HAS_THIRZY_ANALOG_STICK_ENABLED
+    depends on KSCAN_HALL_MATRIX && INPUT
+
 config THIRZY_BEHAVIOR_ANALOG_AXIS
     bool
     default y
     depends on DT_HAS_THIRZY_BEHAVIOR_ANALOG_AXIS_ENABLED
-    depends on THIRZY_ANALOG_MOUSE && THIRZY_KEY_LISTS
+    depends on THIRZY_ANALOG_MOUSE && THIRZY_ANALOG_STICK && THIRZY_KEY_LISTS
+
+config THIRZY_HID_DEVICE
+    bool
+    select BT_GATT_DYNAMIC_DB
+
+config THIRZY_GAMEPAD
+    bool
+    default y
+    depends on DT_HAS_THIRZY_GAMEPAD_ENABLED
+    depends on ZMK_BLE && INPUT && THIRZY_KEY_LISTS
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
+    select THIRZY_HID_DEVICE
+
+config THIRZY_JOYSTICK
+    bool
+    default y
+    depends on DT_HAS_THIRZY_JOYSTICK_ENABLED
+    depends on ZMK_BLE && INPUT && THIRZY_KEY_LISTS
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
+    select THIRZY_HID_DEVICE
 
 config THIRZY_BEHAVIOR_ANALOG_SPEED
     bool

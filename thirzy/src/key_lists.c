@@ -62,6 +62,15 @@
 #define IS_MOUSE(layer, i) BOUND_TO(layer, i, thirzy_behavior_analog_axis)
 #define IS_HOLD_TAP(layer, i) BOUND_TO(layer, i, zmk_behavior_hold_tap)
 #define PARAM(layer, i) DT_PHA_BY_IDX_OR(layer, bindings, i, param1, 0)
+/* Sticks and triggers: they have no speed */
+#define IS_STICK(layer, i) (IS_MOUSE(layer, i) && (PARAM(layer, i) & AXIS_GAMEPAD) != 0)
+#define IS_GAMEPAD_BUTTON(layer, i) BOUND_TO(layer, i, thirzy_behavior_gamepad_key_press)
+#define IS_VIEW_BUTTON(layer, i) BOUND_TO(layer, i, thirzy_behavior_joystick_key_press)
+
+/* Directions, and all of the same kind */
+#define IS_WITHIN(param, mask) ((param) != 0 && ((param) & ~(mask)) == 0)
+#define IS_DIRECTION(param)                                                                        \
+    (IS_WITHIN(param, AXIS_MOUSE) || IS_WITHIN(param, AXIS_VIEW) || IS_WITHIN(param, AXIS_GAMEPAD))
 
 #define IS_MODIFIER(key)                                                                           \
     (ZMK_HID_USAGE_PAGE(key) == HID_USAGE_KEY &&                                                   \
@@ -81,6 +90,7 @@
          ? KEY_UNSET                                                                               \
          : (IS_MOUSE(layer, i) || BOUND_TO(layer, i, thirzy_behavior_analog_speed) ||              \
             BOUND_TO(layer, i, zmk_behavior_mouse_key_press) ||                                    \
+            IS_GAMEPAD_BUTTON(layer, i) || IS_VIEW_BUTTON(layer, i) ||                             \
             (BOUND_TO(layer, i, zmk_behavior_key_press) && IS_MODIFIER(PARAM(layer, i)))))
 
 /* Repeats per second with the defaults filled in, or KEY_UNSET for &trans */
@@ -99,12 +109,20 @@
                              : DT_PROP(KSCAN, default_repeat_after_tap))
 
 #define CHECK_REPEAT(layer, bindings, i)                                                           \
-    BUILD_ASSERT(!IS_MOUSE(layer, i) ||                                                            \
-                     (PARAM(layer, i) != 0 && PARAM(layer, i) < BIT(AXIS_DIRECTIONS)),             \
+    BUILD_ASSERT(!IS_MOUSE(layer, i) || IS_DIRECTION(PARAM(layer, i)),                             \
                  DT_NODE_PATH(layer) ": &ax at position " #i                                       \
                                      " needs a direction from dt-bindings/thirzy/axis.h");         \
-    BUILD_ASSERT(!IS_MOUSE(layer, i) || (VALUE(layer, repeat_per_second, i) > 0 &&                 \
-                                         VALUE(layer, repeat_per_second, i) <= INT16_MAX),         \
+    BUILD_ASSERT(!IS_GAMEPAD_BUTTON(layer, i) || PARAM(layer, i) < PAD_BUTTONS,                    \
+                 DT_NODE_PATH(layer) ": &gkp at position " #i                                      \
+                                     " needs a button from dt-bindings/thirzy/axis.h");            \
+    BUILD_ASSERT(!IS_VIEW_BUTTON(layer, i) || PARAM(layer, i) < 16,                                \
+                 DT_NODE_PATH(layer) ": &jskp at position " #i " needs a button of 0 to 15");      \
+    BUILD_ASSERT(!IS_STICK(layer, i) || VALUE(layer, repeat_per_second, i) == KEY_UNSET,           \
+                 DT_NODE_PATH(layer) ": the stick or trigger at position " #i                      \
+                                     " has no repeat-per-second, use _");                          \
+    BUILD_ASSERT(!IS_MOUSE(layer, i) || IS_STICK(layer, i) ||                                      \
+                     (VALUE(layer, repeat_per_second, i) > 0 &&                                    \
+                      VALUE(layer, repeat_per_second, i) <= INT16_MAX),                            \
                  DT_NODE_PATH(layer) ": the mouse key at position " #i                             \
                                      " needs a repeat-per-second of 1 to 32767");                  \
     BUILD_ASSERT(IS_MOUSE(layer, i) || VALUE(layer, repeat_per_second, i) < 100 ||                 \
@@ -234,6 +252,26 @@ void thirzy_key_lists_repeat(uint32_t position, struct repeat_settings *settings
         .after_tap = find_value(repeat_after_tap, layers, position) > 0,
         .goes_along = find_value(goes_along, layers, position) > 0,
     };
+}
+
+#define HAS_VIEW_KEY(layer, bindings, i)                                                           \
+    (IS_VIEW_BUTTON(layer, i) || (IS_MOUSE(layer, i) && (PARAM(layer, i) & AXIS_VIEW) != 0))
+#define HAS_VIEW(layer) (DT_FOREACH_PROP_ELEM_SEP(layer, bindings, HAS_VIEW_KEY, (||)))
+
+bool thirzy_key_lists_view(void) { return ZMK_KEYMAP_LAYERS_FOREACH_SEP(HAS_VIEW, (||)); }
+
+#define HAS_GAMEPAD_KEY(layer, bindings, i) (IS_STICK(layer, i) || IS_GAMEPAD_BUTTON(layer, i))
+#define HAS_GAMEPAD(layer) (DT_FOREACH_PROP_ELEM_SEP(layer, bindings, HAS_GAMEPAD_KEY, (||)))
+
+static const bool has_gamepad[] = {ZMK_KEYMAP_LAYERS_FOREACH_SEP(HAS_GAMEPAD, (, ))};
+
+bool thirzy_key_lists_gamepad(uint32_t layers) {
+    for (int layer = 0; layer < ZMK_KEYMAP_LAYERS_LEN; layer++) {
+        if ((layers & BIT(layer)) && has_gamepad[layer]) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void share_layers(struct k_work *work);

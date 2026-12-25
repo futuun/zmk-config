@@ -48,6 +48,27 @@ a module of its own (step 7), and they move with it (the user, 2026-12-24).
   - ZMK only found the first of two inputs on a half, as on the Kyria. Patched
     (`config/zephyr/patches/zmk/split-inputs.patch`), could go upstream. The module needs
     the fix in ZMK for this.
+- **Neither device exists if the keymap has no keys for it** (the user). The 3D mouse is
+  ours now too (`src/joystick.c`), as badjeff's can only be always there. Same report, and
+  his Fusion plugin works with it as before (the user, 2026-12-25). Without a plugin, Fusion
+  ignores it. It's there all the time rather than on its
+  layer: his Fusion plugin shows a message when it goes and doesn't connect again.
+  - That leaves no 3D mouse over USB, which his had on the nRF52.
+- Steam needs its setup once per computer: it only knows a controller by its USB ids, and
+  the gamepad has the keyboard's, which all ZMK keyboards share. An Xbox's ids would fix
+  it, but the whole keyboard would have to take them.
+- **The gamepad works** in Steam: sticks, triggers, all buttons, and it comes and goes with
+  its layer (the user, 2026-12-24). `PAD_SHARE` came later
+  and works too.
+  `thirzy/docs/gamepad.md`; its layer is in `gamepad-layer-draft.txt`, since the keymap
+  has the 3D one in its place.
+  - Our own Bluetooth service, not badjeff's module: his axes only send movement, for his
+    add-in, and his devices can't come and go.
+  - It only exists while a layer with gamepad keys is active (the user's idea). Tested with
+    a dummy on macOS 2026-12-24: it appeared on all 4 layer changes without pairing again,
+    and went on all 3 back, while the keyboard stayed.
+- Each device has a fixed place in the Bluetooth list (`src/hid_device.h`): sharing one, the
+  Mac took the 3D mouse for the gamepad it remembered.
 - Typing recorded before it, `strokes-{left,right}.log`: never commit them.
 - Checked: the simulator passes; the nRF52 and nRF54 halves build; the compiled
   lists match the keymap; a throwaway keymap full of `&trans` keys gets the right
@@ -170,7 +191,7 @@ The user wants to steer CAD with key depth. How to use it: `thirzy/docs/3d-mouse
 `analog_mouse.c` runs twice, for the mouse and for the 3D axes. Checked in QEMU: speeds,
 two axes at once, `&spd`.
 
-- **Base: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
+- **Started with: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
   user's pick). Six axes and 16 buttons as a joystick or a multi-axis controller, next to
   the keyboard, with its own Bluetooth service. It takes input events, so it needs only
   a behavior that sends key depth as an axis. The keyboard keeps its own name and ids.
@@ -178,7 +199,6 @@ two axes at once, `&spd`.
   - His Fusion add-in and Blender extension read such a device, and so does SolidCraft.
     His web page shows the axes through the browser's gamepad API.
   - MIT in its sources, but its Kconfig has a Nordic header (Nordic chips only).
-  - Patched to build without USB, which the nRF54 needs. Could go upstream.
 - **Other way: pretend to be a 3Dconnexion SpaceMouse**, for apps that only take their
   driver. [Luix333/zmk-spacemouse](https://github.com/Luix333/zmk-spacemouse) (MIT) does it,
   its Bluetooth part untested. The whole keyboard would take on 3Dconnexion's ids, so only

@@ -1,0 +1,35 @@
+        three_d {
+            display-name = "3D";
+
+            bindings = <
+                &trans &trans &trans &trans &trans    &jskp VIEW_FIT  &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
+                &ax MOUSE_RIGHT &ax MOUSE_UP    &ax MOUSE_DOWN &ax MOUSE_LEFT &trans   &jskp VIEW_HOME &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
+                &trans &trans &trans &trans   &trans             &trans          &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
+                                             &trans         &trans         &to 1              &trans          &trans         &trans
+            >;
+
+            actuation-percent = <
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                    _ _ _    _ _ _
+            >;
+            rapid-trigger-percent = <
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                0 0 0 0 _    _ 0 0 0 0
+                    _ _ _    _ _ _
+            >;
+            socd-pair = <
+                7 8 8 7 _    _ 7 8 8 7
+                3 4 4 3 _    _ 3 4 4 3
+                9 10 10 9 _    _ 9 10 10 9
+                    _ _ _    _ _ _
+            >;
+            repeat-per-second = <
+                1000 4000 4000 1000 _    _ 1000 4000 4000 1000
+                2000 2000 2000 2000 _    _ 2000 2000 2000 2000
+                5000 5000 5000 5000 _    _ 5000 5000 5000 5000
+                          _    _    _    _ _    _
+            >;
+        };

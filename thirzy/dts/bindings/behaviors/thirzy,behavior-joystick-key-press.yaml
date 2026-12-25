@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Presses a button of the 3D mouse, 0 to 15. The VIEW_ names in
+  dt-bindings/thirzy/axis.h are what the Fusion plugin does on them.
+
+compatible: "thirzy,behavior-joystick-key-press"
+
+include: one_param.yaml

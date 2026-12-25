@@ -316,79 +316,39 @@
             >;
         };
 
-        // From FUNCTION, for CAD (thirzy/docs/3d-mouse.md): roll and zoom,
-        // orbit, pan. The halves mirror each other, so a finger does the same on
-        // both hands. &jskp are joystick buttons, for Fusion
         three_d {
             display-name = "3D";
 
             bindings = <
-                &ax ROLL_RIGHT  &ax ZOOM_OUT &ax ZOOM_IN    &ax ROLL_LEFT  &jskp VIEW_FIT     &jskp VIEW_FIT  &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
-                &ax ORBIT_RIGHT &ax ORBIT_UP &ax ORBIT_DOWN &ax ORBIT_LEFT &jskp VIEW_HOME    &jskp VIEW_HOME &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
-                &ax PAN_RIGHT   &ax PAN_UP   &ax PAN_DOWN   &ax PAN_LEFT   &trans             &trans          &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
-                                             &trans         &trans         &to 6              &trans          &trans         &trans
+                &trans &trans &trans &trans &trans    &jskp VIEW_FIT  &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
+                &ax MOUSE_RIGHT &ax MOUSE_UP    &ax MOUSE_DOWN &ax MOUSE_LEFT &trans   &jskp VIEW_HOME &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
+                &trans &trans &trans &trans   &trans             &trans          &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
+                                             &trans         &trans         &to 1              &trans          &trans         &trans
             >;
 
             actuation-percent = <
+                _ _ _ _ _    _ 0 0 0 0
                 0 0 0 0 _    _ 0 0 0 0
-                0 0 0 0 _    _ 0 0 0 0
-                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
                     _ _ _    _ _ _
             >;
             rapid-trigger-percent = <
+                _ _ _ _ _    _ 0 0 0 0
                 0 0 0 0 _    _ 0 0 0 0
-                0 0 0 0 _    _ 0 0 0 0
-                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ 0 0 0 0
                     _ _ _    _ _ _
             >;
             socd-pair = <
-                7 8 8 7 _    _ 7 8 8 7
+                _ _ _ _ _    _ 7 8 8 7
                 3 4 4 3 _    _ 3 4 4 3
-                9 10 10 9 _    _ 9 10 10 9
+                _ _ _ _ _    _ 9 10 10 9
                     _ _ _    _ _ _
             >;
             repeat-per-second = <
-                1000 4000 4000 1000 _    _ 1000 4000 4000 1000
+                _    _    _    _    _    _ 1000 4000 4000 1000
                 2000 2000 2000 2000 _    _ 2000 2000 2000 2000
-                5000 5000 5000 5000 _    _ 5000 5000 5000 5000
+                _    _    _    _    _    _ 5000 5000 5000 5000
                           _    _    _    _ _    _
-            >;
-        };
-
-        // From 3D, for trying the mouse on the left half: scroll, mouse, buttons
-        left_mouse {
-            display-name = "L MOUSE";
-
-            bindings = <
-                &ax SCROLL_LEFT &ax SCROLL_DOWN &ax SCROLL_UP  &ax SCROLL_RIGHT &trans    &trans &trans &trans &trans &trans
-                &ax MOUSE_RIGHT &ax MOUSE_UP    &ax MOUSE_DOWN &ax MOUSE_LEFT   &trans    &trans &trans &trans &trans &trans
-                &spd 25         &mkp MCLK       &mkp RCLK      &mkp LCLK        &trans    &trans &trans &trans &trans &trans
-                                                &trans         &to 0            &to 5     &trans &trans &trans
-            >;
-
-            actuation-percent = <
-                0 0 0 0 _    _ _ _ _ _
-                0 0 0 0 _    _ _ _ _ _
-                _ _ _ _ _    _ _ _ _ _
-                    _ _ _    _ _ _
-            >;
-            rapid-trigger-percent = <
-                0 0 0 0 _    _ _ _ _ _
-                0 0 0 0 _    _ _ _ _ _
-                _ _ _ _ _    _ _ _ _ _
-                    _ _ _    _ _ _
-            >;
-            socd-pair = <
-                1 2 2 1 _    _ _ _ _ _
-                3 4 4 3 _    _ _ _ _ _
-                _ _ _ _ _    _ _ _ _ _
-                    _ _ _    _ _ _
-            >;
-            repeat-per-second = <
-                  25   25   25   25 _    _ _ _ _ _
-                1200 1200 1200 1200 _    _ _ _ _ _
-                   _    _    _    _ _    _ _ _ _ _
-                             _    _ _    _ _ _
             >;
         };
     };

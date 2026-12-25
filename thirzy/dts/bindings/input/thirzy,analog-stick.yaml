@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Holds a gamepad's sticks and triggers as far as their keys are down, driven by
+  &ax (thirzy,behavior-analog-axis).
+
+compatible: "thirzy,analog-stick"
+
+properties:
+  period-ms:
+    type: int
+    default: 15
+    description: How often a new position goes out, at most.
