@@ -16,6 +16,12 @@ properties:
       messages every 15 ms, about 250 per second at most. 5 ms puts 3 in each,
       so the cursor moves evenly; 10 ms would put 1 in some and 2 in others.
 
+  send-speed:
+    type: boolean
+    description: |
+      Send how fast to move, whenever that changes, instead of the movement.
+      For thirzy,space-mouse.
+
   start-depth-percent:
     type: int
     default: 0

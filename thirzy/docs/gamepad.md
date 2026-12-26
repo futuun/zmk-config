@@ -10,7 +10,9 @@ Bluetooth only, not over USB.
 ## In the keymap
 
 - `&ax` moves a stick or a trigger: `&ax LSTICK_LEFT`, `&ax RSTICK_UP`, `&ax RTRIGGER`.
-- `&gkp` presses a button: `&gkp PAD_A`, `&gkp PAD_LB`, `&gkp DPAD_LEFT`.
+- `&bp` presses a button: `&bp PAD_A`, `&bp PAD_LB`, `&bp DPAD_LEFT`. Combine buttons like
+  this: `&bp (DPAD_UP | DPAD_LEFT)`. With a `repeat-per-second` it's a turbo button, see
+  [key-repeat.md](key-repeat.md#turbo-buttons).
 
 All the names are in `dt-bindings/thirzy/axis.h`. The buttons have Xbox names.
 

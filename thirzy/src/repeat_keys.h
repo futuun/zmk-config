@@ -16,6 +16,7 @@ struct repeat_settings {
     uint8_t per_second; /* all the way down, and less in proportion to depth. 0: doesn't repeat */
     bool after_tap;     /* only repeats when held right after a tap */
     bool goes_along;    /* doesn't stop an older key: a modifier, a mouse key, &spd */
+    bool turbo;         /* a gamepad button: goes on and off, no matter what else is held */
 };
 
 struct repeat_key {
@@ -27,6 +28,10 @@ struct repeat_key {
     uint8_t mods_before;
     bool repeats;
     bool goes_along; /* from the settings, or once a hold-tap turns out to be Shift, Option... */
+    /* Turbo */
+    bool turbo;
+    bool let_go;
+    int64_t changed_at;
 };
 
 struct repeat_keys {

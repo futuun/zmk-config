@@ -29,39 +29,44 @@ a module of its own (step 7), and they move with it (the user, 2026-12-24).
   `&spd` for key repeat too.
 - **Rapid trigger on held keys is built, not tried yet**: `rapid-trigger-always` per key,
   `default-rapid-trigger-always` for all, off in the user's keymap.
-- **Step 5, the 3D mouse, works in Fusion** with badjeff's add-in, over Bluetooth on the nRF54
+- **Step 5, the 3D mouse, works in Fusion** and Shapr3D, over Bluetooth on the nRF54
   (the user, 2026-12-24). `&to 5` on FUNCTION opens its layer. A hold-tap there (`&mo 5`
   after 200 ms, or space) never opened it on the keyboard, though it did in QEMU. The cause
   wasn't found; one guess is rapid trigger letting go within the 200 ms.
 - **The 3D keys work on the left half too** (the user, 2026-12-24: mouse in the right hand,
   3D mouse in the left). `split_3d` (`zmk,input-split`) sends the movement over, one message
   per axis every 15 ms, and `&spd` runs on both halves. 3D keys held on both halves at once
-  lag a little, fine for the user: together they likely send more than the add-in reads.
+  lagged a little with badjeff's add-in, fine for the user. Not tried with the drivers.
   - The layers are only for trying things out for now (the user), so the 3D layer's other
     keys can wait. It needs no Shift: orbit has its own keys.
 - **One behavior for all movement works** (the user's idea, 2026-12-24):
-  `&ax` for `&amv`, `&asc`, `&a3o`, `&a3p` and `&a3z`, `&spd` for `&aspd`, `&jskp` for `&a3b`
-  (badjeff's name). Directions are bits, so one key can combine them.
+  `&ax` for `&amv`, `&asc`, `&a3o`, `&a3p` and `&a3z`, `&spd` for `&aspd`. Directions are
+  bits, so one key can combine them.
+  - `&bp` (the user's name) is the same for buttons, of the gamepad and the 3D mouse. Not
+    `&kp`: ZMK only takes keyboard and media keys there. Mouse buttons stay with `&mkp`.
+  - With a `repeat-per-second`, `&bp` is a turbo button (the user). Each one goes on by
+    itself, without the delay, and is let go for half of the time: a game only looks once per
+    frame. Turbo A and B are on the GAMEPAD layer. Not tried on the keyboard yet. What a game
+    sees at which speed is calculated for the 15 ms measured on this Mac, not measured.
 - **Mouse and scroll work on the left half too**, no different from the right (the user,
   2026-12-24). `split_mouse`, every 7 ms
   instead of 5, for the 7.5 ms slots between the halves. The `L MOUSE` layer is for trying it.
   - ZMK only found the first of two inputs on a half, as on the Kyria. Patched
     (`config/zephyr/patches/zmk/split-inputs.patch`), could go upstream. The module needs
     the fix in ZMK for this.
-- **Neither device exists if the keymap has no keys for it** (the user). The 3D mouse is
-  ours now too (`src/joystick.c`), as badjeff's can only be always there. Same report, and
-  his Fusion plugin works with it as before (the user, 2026-12-25). Without a plugin, Fusion
-  ignores it. It's there all the time rather than on its
-  layer: his Fusion plugin shows a message when it goes and doesn't connect again.
-  - That leaves no 3D mouse over USB, which his had on the nRF52.
+- **The left half's battery got stuck at 0%** after a Mac restart or pairing, until a key press
+  there. ZMK set it to 0 when any connection ended, the Mac's too. Patched
+  (`battery-on-disconnect.patch`), could go upstream. Works (the user, 2026-12-26).
+- **Each device is only there on layers with keys for it** (the user). The 3D mouse has the
+  SpaceMouse's format and its own id, see step 5. badjeff's joystick and plugins are gone:
+  3Dconnexion's driver and Axial are better options (the user, 2026-12-26).
 - Steam needs its setup once per computer: it only knows a controller by its USB ids, and
   the gamepad has the keyboard's, which all ZMK keyboards share. An Xbox's ids would fix
   it, but the whole keyboard would have to take them.
 - **The gamepad works** in Steam: sticks, triggers, all buttons, and it comes and goes with
   its layer (the user, 2026-12-24). `PAD_SHARE` came later
   and works too.
-  `thirzy/docs/gamepad.md`; its layer is in `gamepad-layer-draft.txt`, since the keymap
-  has the 3D one in its place.
+  `thirzy/docs/gamepad.md`; on the GAMEPAD layer.
   - Our own Bluetooth service, not badjeff's module: his axes only send movement, for his
     add-in, and his devices can't come and go.
   - It only exists while a layer with gamepad keys is active (the user's idea). Tested with
@@ -191,22 +196,27 @@ The user wants to steer CAD with key depth. How to use it: `thirzy/docs/3d-mouse
 `analog_mouse.c` runs twice, for the mouse and for the 3D axes. Checked in QEMU: speeds,
 two axes at once, `&spd`.
 
-- **Started with: [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick)** (the
-  user's pick). Six axes and 16 buttons as a joystick or a multi-axis controller, next to
-  the keyboard, with its own Bluetooth service. It takes input events, so it needs only
-  a behavior that sends key depth as an axis. The keyboard keeps its own name and ids.
-  - Send the depths as `INPUT_EV_REL`: it reads `INPUT_EV_ABS` but never sends them on.
-  - His Fusion add-in and Blender extension read such a device, and so does SolidCraft.
-    His web page shows the axes through the browser's gamepad API.
-  - MIT in its sources, but its Kconfig has a Nordic header (Nordic chips only).
-- **Other way: pretend to be a 3Dconnexion SpaceMouse**, for apps that only take their
-  driver. [Luix333/zmk-spacemouse](https://github.com/Luix333/zmk-spacemouse) (MIT) does it,
-  its Bluetooth part untested. The whole keyboard would take on 3Dconnexion's ids, so only
-  for personal use.
+- **A copy of a SpaceMouse Wireless BT** (`src/space_mouse.c`), Bluetooth only. The docs
+  recommend 3Dconnexion's driver, with [Axial](https://github.com/consi/axial) as the second
+  choice (the user).
+  - 3Dconnexion's driver: Shapr3D works on the 3D layer and Steam on the gamepad's (the user,
+    2026-12-25). Axial: Fusion works, Shapr3D doesn't (the user). Not tried: Windows, Linux.
+  - Both need 3Dconnexion's id. With it on the whole keyboard, their driver takes the
+    gamepad too. So the keyboard's Device Information service makes way for the 3D
+    mouse's while that's there: macOS only looks at the id when a device arrives. ZMK builds
+    its own in, hence `optional-dis.patch`.
+  - With both services in the list, macOS picks one per pairing: with the same firmware, one
+    pairing never worked and the next always did. With one, it worked over three pairings, and
+    so does switching straight between 3D and GAMEPAD (the user, 2026-12-26).
+  - After a restart on the 3D layer, the driver starts later than the 3D mouse and misses
+    it. Leaving the layer and coming back helps, good enough (the user).
+  - The id isn't ours, so it's a setting. Axial could take ZMK's instead, if they agree.
+- Started with [badjeff/zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick) and his
+  Fusion plugin, dropped later: each app needs a plugin, and it moves the view even when its
+  app is in the background.
 - An axis is two keys, the depth of one minus the other's, like decelerating SOCD. Six axes
   are 12 keys.
 - One message every 15 ms is enough, and Bluetooth has room for it.
-- macOS takes the joystick as a second device next to the keyboard, once paired again.
 
 ## 6. Home-row mods by depth or speed
 

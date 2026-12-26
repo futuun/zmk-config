@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Presses a button of the gamepad or the 3D mouse. The parameter is the button,
+  from dt-bindings/thirzy/axis.h.
+
+compatible: "thirzy,behavior-button-press"
+
+include: one_param.yaml

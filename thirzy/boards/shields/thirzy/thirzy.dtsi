@@ -123,6 +123,7 @@
     analog_3d: analog_3d {
         compatible = "thirzy,analog-mouse";
         period-ms = <15>;
+        send-speed;
     };
 
     /* A gamepad's sticks and triggers */
@@ -168,16 +169,10 @@
             display-name = "Analog axis";
         };
 
-        gkp: gkp {
-            compatible = "thirzy,behavior-gamepad-key-press";
+        bp: bp {
+            compatible = "thirzy,behavior-button-press";
             #binding-cells = <1>;
-            display-name = "Gamepad button";
-        };
-
-        jskp: jskp {
-            compatible = "thirzy,behavior-joystick-key-press";
-            #binding-cells = <1>;
-            display-name = "3D mouse button";
+            display-name = "Button press";
         };
 
         spd: spd {

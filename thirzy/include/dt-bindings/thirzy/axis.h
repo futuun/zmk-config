@@ -1,7 +1,7 @@
 /*
- * Directions for &ax, Fusion's buttons for &jskp and gamepad buttons for &gkp.
- * Directions can be combined: (ORBIT_LEFT | ZOOM_IN), but only within the mouse,
- * the 3D view or the gamepad.
+ * Directions for &ax and buttons for &bp. Both can be combined, such as
+ * (ORBIT_LEFT | ZOOM_IN) or (DPAD_UP | DPAD_LEFT), but only within the mouse, the
+ * 3D view or the gamepad.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -53,26 +53,30 @@
 #define AXIS_VIEW 0x000fff00
 #define AXIS_GAMEPAD 0x3ff00000
 
-/* What the Fusion plugin does on &jskp's buttons */
-#define VIEW_FIT 0
-#define VIEW_HOME 1
+/* In every button for &bp, so directions and &mkp's buttons aren't taken for one */
+#define BUTTON BIT(31)
 
-/* For &gkp, with Xbox names. The numbers are the ones Linux and Android expect */
-#define PAD_A 0
-#define PAD_B 1
-#define PAD_X 3
-#define PAD_Y 4
-#define PAD_LB 6
-#define PAD_RB 7
-#define PAD_BACK 10
-#define PAD_START 11
-#define PAD_GUIDE 12
-#define PAD_LS 13
-#define PAD_RS 14
-#define PAD_SHARE 15
-#define DPAD_LEFT 16
-#define DPAD_RIGHT 17
-#define DPAD_UP 18
-#define DPAD_DOWN 19
+/* Xbox names. The bits are in the order Linux and Android expect */
+#define PAD_A (BUTTON | BIT(0))
+#define PAD_B (BUTTON | BIT(1))
+#define PAD_X (BUTTON | BIT(3))
+#define PAD_Y (BUTTON | BIT(4))
+#define PAD_LB (BUTTON | BIT(6))
+#define PAD_RB (BUTTON | BIT(7))
+#define PAD_BACK (BUTTON | BIT(10))
+#define PAD_START (BUTTON | BIT(11))
+#define PAD_GUIDE (BUTTON | BIT(12))
+#define PAD_LS (BUTTON | BIT(13))
+#define PAD_RS (BUTTON | BIT(14))
+#define PAD_SHARE (BUTTON | BIT(15))
+#define DPAD_LEFT (BUTTON | BIT(16))
+#define DPAD_RIGHT (BUTTON | BIT(17))
+#define DPAD_UP (BUTTON | BIT(18))
+#define DPAD_DOWN (BUTTON | BIT(19))
 
-#define PAD_BUTTONS 20
+#define VIEW_BUTTON_1 (BUTTON | BIT(20))
+#define VIEW_BUTTON_2 (BUTTON | BIT(21))
+
+/* Which of them are on what */
+#define BUTTONS_GAMEPAD 0x000fffff
+#define BUTTONS_VIEW 0x00300000

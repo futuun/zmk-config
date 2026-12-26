@@ -19,6 +19,8 @@
 #define DEPTH_MS 10
 /* With &spd above 100 percent too */
 #define MIN_INTERVAL_MS 10
+/* Turbo: games look once per frame, which takes 16.7 ms at 60 per second */
+#define MIN_TURBO_MS 17
 
 /* The newest key that repeats, or -1 */
 static int newest_repeating(const struct repeat_keys *rk) {
@@ -41,6 +43,7 @@ void repeat_keys_press(struct repeat_keys *rk, uint32_t position, uint8_t source
 
     if (rk->count < REPEAT_KEYS_MAX) {
         struct repeat_key *key = &rk->held[rk->count++];
+        bool repeats = settings->per_second > 0 && (tapped || !settings->after_tap);
 
         *key = (struct repeat_key){
             .settings = *settings,
@@ -50,7 +53,9 @@ void repeat_keys_press(struct repeat_keys *rk, uint32_t position, uint8_t source
             .pressed_at = now,
             .mods_before = rk->mods,
             .goes_along = settings->goes_along,
-            .repeats = settings->per_second > 0 && (tapped || !settings->after_tap),
+            .repeats = repeats && !settings->turbo,
+            .turbo = repeats && settings->turbo,
+            .changed_at = now,
         };
         if (key->repeats) {
             rk->start_at = now + rk->delay_ms;
@@ -81,6 +86,7 @@ void repeat_keys_release(struct repeat_keys *rk, uint32_t position, uint8_t sour
 void repeat_keys_stop(struct repeat_keys *rk) {
     for (int i = 0; i < rk->count; i++) {
         rk->held[i].repeats = false;
+        rk->held[i].turbo = false;
     }
 }
 
@@ -98,7 +104,26 @@ static int interval_ms(const struct repeat_keys *rk, const struct repeat_key *ke
     return interval > MIN_INTERVAL_MS ? interval : MIN_INTERVAL_MS;
 }
 
-int repeat_keys_tick(struct repeat_keys *rk, int64_t now) {
+/* Down for half of the interval, and let go for the other half */
+static int turbo_tick(struct repeat_keys *rk, struct repeat_key *key, int64_t now) {
+    int half = interval_ms(rk, key) / 2;
+
+    if (half < MIN_TURBO_MS) {
+        half = MIN_TURBO_MS;
+    }
+
+    int64_t left = key->changed_at + half - now;
+
+    if (left <= 0) {
+        key->let_go = !key->let_go;
+        key->changed_at = now;
+        rk->run(key->position, key->source, !key->let_go, now);
+        left = half;
+    }
+    return left < DEPTH_MS ? left : DEPTH_MS;
+}
+
+static int typing_tick(struct repeat_keys *rk, int64_t now) {
     int i = newest_repeating(rk);
 
     if (i < 0) {
@@ -143,4 +168,17 @@ int repeat_keys_tick(struct repeat_keys *rk, int64_t now) {
     rk->run(key.position, key.source, false, now);
     rk->run(key.position, key.source, true, key.timestamp);
     return interval < DEPTH_MS ? interval : DEPTH_MS;
+}
+
+int repeat_keys_tick(struct repeat_keys *rk, int64_t now) {
+    int next = typing_tick(rk, now);
+
+    for (int i = 0; i < rk->count; i++) {
+        if (rk->held[i].turbo) {
+            int left = turbo_tick(rk, &rk->held[i], now);
+
+            next = next < 0 || left < next ? left : next;
+        }
+    }
+    return next;
 }

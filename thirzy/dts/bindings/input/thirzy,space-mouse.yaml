@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  3D mouse for the computer in a SpaceMouse's format, over Bluetooth, while a
+  layer with keys for it is active. Goes on the half that runs the keymap.
+
+  Its thirzy,analog-mouse needs send-speed, on both halves. A key's
+  repeat-per-second is then how far it pushes at full depth, up to 350.
+
+compatible: "thirzy,space-mouse"
+
+properties:
+  spacemouse-id:
+    type: boolean
+    description: |
+      Give the 3D mouse the id and names of a SpaceMouse Wireless BT. The drivers
+      need it. They're 3Dconnexion's, not ours: only for personal use. Needs
+      CONFIG_BT_DIS=n.
+
+  inputs:
+    type: phandles
+    required: true
+    description: |
+      This half's thirzy,analog-mouse for the 3D view, and the zmk,input-split
+      that carries the other half's.

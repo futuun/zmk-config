@@ -2,35 +2,52 @@
 
 Orbit, pan and zoom in CAD with the keys, faster the deeper they go.
 
-If the keymap has keys for it, the computer sees a six-axis joystick next to the keyboard,
-of the kind [zmk-hid-joystick](https://github.com/badjeff/zmk-hid-joystick) makes. It's
-there over Bluetooth only, not over USB.
+While a layer with keys for it is active, the computer sees a SpaceMouse next to the
+keyboard. It's there over Bluetooth only, not over USB, and only tried on macOS.
 
 ## On the computer
 
-- **Fusion**: [TrackpuckTools-Fusion360](https://github.com/badjeff/TrackpuckTools-Fusion360).
-  Its default settings fit. If an axis goes the wrong way, make its scale negative.
-- **Blender**: [TrackpuckTools-Blender](https://github.com/badjeff/TrackpuckTools-Blender).
+It needs one of these drivers, not both:
 
-If the computer doesn't notice the joystick after you add its first key, forget the keyboard
-in the Bluetooth settings and pair it again.
+- **[3Dconnexion's](https://3dconnexion.com/us/drivers/)**, the best choice. Works in Fusion
+  and Shapr3D. It installs a system extension: allow it in the system settings, then restart.
+- **[Axial](https://github.com/consi/axial)**, open source, without a system extension. Works
+  in Fusion, but not in Shapr3D.
 
-Steam takes the joystick for a controller. Leave it out of Steam's setup.
+Speeds, directions and what the two buttons do are set in the driver.
+
+If the driver doesn't see the 3D mouse:
+
+- Leave the layer for 2 seconds and come back. It's needed after restarting the computer
+  with the layer active.
+- After changing `spacemouse-id`, forget the keyboard in the Bluetooth settings and pair it
+  again.
+
+Without a driver, Steam takes the 3D mouse for a controller.
 
 ## In the keymap
 
 - `&ax` moves the view: `&ax ORBIT_LEFT`, `&ax PAN_UP`, `&ax ZOOM_IN`, `&ax ROLL_RIGHT`.
   Combine directions like this: `&ax (ORBIT_LEFT | ZOOM_IN)`.
-- `&jskp` presses one of the joystick's 16 buttons, 0 to 15. In Fusion, `&jskp VIEW_FIT` fits the view and
-  `&jskp VIEW_HOME` goes to the home view.
+- `&bp VIEW_BUTTON_1` and `&bp VIEW_BUTTON_2` press its buttons.
 
 All the names are in `dt-bindings/thirzy/axis.h`.
 
 The `&ax` keys work like mouse keys:
 
-- Their speed is in `repeat-per-second`, see [key-repeat.md](key-repeat.md). They can go up
-  to about 8000 per second, `&spd` included.
-- `&spd` slows them down.
+- `repeat-per-second` is how far a key held all the way down pushes the SpaceMouse: 350 is
+  as far as it goes. See [key-repeat.md](key-repeat.md) for the lists.
+- `&spd` pushes it less far.
 - Give them an actuation of 0 and no rapid trigger, and make opposite keys a decelerating
   pair, see [key-feel.md](key-feel.md).
 - They work on both halves of a split keyboard.
+
+## The SpaceMouse's id
+
+The drivers only accept 3Dconnexion's own ids. `spacemouse-id` in the `thirzy,space-mouse`
+node gives the 3D mouse one, and the keyboard and gamepad keep theirs. The id belongs to
+3Dconnexion, so use it for your own keyboard only.
+
+It needs `CONFIG_BT_DIS=n` for the half that runs the keymap, and a patch for ZMK that
+allows it (`config/zephyr/patches/zmk/optional-dis.patch`). Don't put 3D keys and gamepad
+keys on the same layer: the gamepad would get this id too, or the 3D mouse would be gone.

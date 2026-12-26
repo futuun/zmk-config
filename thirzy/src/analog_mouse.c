@@ -39,6 +39,7 @@ struct held {
 
 struct mouse_config {
     int period_ms;
+    bool send_speed;
     /* Depths in tenths of a percent of the travel */
     int start;
     int full;
@@ -56,6 +57,8 @@ struct mouse_data {
     struct held held[MAX_HELD];
     /* Movement not sent yet (under one unit), per input code */
     float pending[CODES];
+    /* Speed the other end has, per input code (send-speed) */
+    int sent[CODES];
     int64_t last_tick;
 };
 
@@ -73,11 +76,37 @@ static float boost(const struct mouse_config *cfg, float deep_s) {
     return 1.0f + (cfg->boost - 1.0f) * t * t;
 }
 
+/* False if some of it couldn't go out */
+static bool send_speed(struct mouse_data *data, const float speed[CODES]) {
+    int last_code = -1;
+    bool sent = true;
+
+    for (int code = 0; code < CODES; code++) {
+        if ((int)speed[code] != data->sent[code]) {
+            last_code = code;
+        }
+    }
+    for (int code = 0; code <= last_code; code++) {
+        int now = speed[code];
+
+        if (now == data->sent[code]) {
+            continue;
+        }
+        if (input_report_abs(data->dev, code, now, code == last_code, K_NO_WAIT)) {
+            sent = false;
+        } else {
+            data->sent[code] = now;
+        }
+    }
+    return sent;
+}
+
 static void tick(struct k_work *work) {
     struct mouse_data *data =
         CONTAINER_OF(k_work_delayable_from_work(work), struct mouse_data, tick_work);
     const struct mouse_config *cfg = data->dev->config;
     int32_t out[CODES] = {0};
+    float speed[CODES] = {0};
     int last_code = -1;
     bool moving = false;
     float scale = thirzy_analog_speed_percent() / 100.0f;
@@ -108,6 +137,7 @@ static void tick(struct k_work *work) {
             float factor = depth == THIRZY_DEPTH_CANCELLED
                                ? 0.0f
                                : speed_share(cfg, depth) * boost(cfg, h->deep_s) * scale;
+            speed[h->code] += h->speed * factor;
             data->pending[h->code] += h->speed * factor * dt;
             moving = true;
         }
@@ -123,6 +153,13 @@ static void tick(struct k_work *work) {
         if (!moving) {
             memset(data->pending, 0, sizeof(data->pending));
         }
+    }
+
+    if (cfg->send_speed) {
+        if (!send_speed(data, speed) || moving) {
+            k_work_reschedule(&data->tick_work, K_MSEC(cfg->period_ms));
+        }
+        return;
     }
 
     for (int code = 0; code <= last_code; code++) {
@@ -215,6 +252,7 @@ static int init(const struct device *dev) {
                  "boost-ms and boost-depth-percent need boost-percent");                           \
     static const struct mouse_config config_##n = {                                                \
         .period_ms = DT_INST_PROP(n, period_ms),                                                   \
+        .send_speed = DT_INST_PROP(n, send_speed),                                                 \
         .start = 10 * DT_INST_PROP(n, start_depth_percent),                                        \
         .full = 10 * DT_INST_PROP(n, full_speed_depth_percent),                                    \
         .boost_depth = 10 * DT_INST_PROP_OR(n, boost_depth_percent, 90),                           \

@@ -13,16 +13,24 @@
 #define SHIFT 0x02
 
 /* Positions */
-enum { BACKSPACE, ARROW, LETTER, UNICODE, SHIFT_KEY, HOME_ROW, SPEED_KEY, KEYS };
+enum { BACKSPACE, ARROW, LETTER, UNICODE, SHIFT_KEY, HOME_ROW, SPEED_KEY, FIRE, JUMP, KEYS };
 
 static const struct repeat_settings settings[KEYS] = {
-    [BACKSPACE] = {67, false, false}, [ARROW] = {25, false, false},   [UNICODE] = {17, true, false},
-    [HOME_ROW] = {17, true, false},   [SHIFT_KEY] = {0, false, true}, [SPEED_KEY] = {0, false, true},
+    [BACKSPACE] = {.per_second = 67},
+    [ARROW] = {.per_second = 25},
+    [UNICODE] = {.per_second = 17, .after_tap = true},
+    [HOME_ROW] = {.per_second = 17, .after_tap = true},
+    [SHIFT_KEY] = {.goes_along = true},
+    [SPEED_KEY] = {.goes_along = true},
+    [FIRE] = {.per_second = 10, .goes_along = true, .turbo = true},
+    [JUMP] = {.per_second = 99, .goes_along = true, .turbo = true},
 };
 
 static struct repeat_keys rk;
 static int64_t now, due;
 static int presses[KEYS], releases[KEYS], first_at[KEYS];
+/* How long a key stayed down or let go between two repeats */
+static int changed_at[KEYS], shortest[KEYS], longest[KEYS];
 static int depth_now;
 static int percent;
 static uint8_t mods;
@@ -34,6 +42,14 @@ static void run(uint32_t position, uint8_t source, bool pressed, int64_t timesta
         first_at[position] = now;
     }
     (pressed ? presses : releases)[position]++;
+
+    int lasted = now - changed_at[position];
+
+    if (changed_at[position]) {
+        shortest[position] = lasted < shortest[position] ? lasted : shortest[position];
+        longest[position] = lasted > longest[position] ? lasted : longest[position];
+    }
+    changed_at[position] = now;
 }
 static uint8_t modifiers(void) { return mods; }
 static int depth(uint32_t position) { return depth_now; }
@@ -48,6 +64,11 @@ static void expect(bool ok, const char *what) {
 static void clear(void) {
     memset(presses, 0, sizeof(presses));
     memset(releases, 0, sizeof(releases));
+    memset(changed_at, 0, sizeof(changed_at));
+    memset(longest, 0, sizeof(longest));
+    for (int key = 0; key < KEYS; key++) {
+        shortest[key] = 1000000;
+    }
 }
 
 static void setup(const char *name) {
@@ -251,6 +272,65 @@ int main(void) {
     press(ARROW);
     wait(400);
     expect(presses[ARROW] > 0, "until pressed again");
+
+    setup("Turbo button");
+    press(FIRE);
+    wait(49);
+    expect(releases[FIRE] == 0, "down for 50 ms");
+    wait(1);
+    expect(releases[FIRE] == 1, "then let go, without the delay");
+    wait(950);
+    expect(near(presses[FIRE], 10) && near(releases[FIRE], 10), "10 per second");
+    expect(shortest[FIRE] == 50 && longest[FIRE] == 50, "down and let go for 50 ms each");
+    release(FIRE);
+    clear();
+    wait(1000);
+    expect(presses[FIRE] == 0, "stops when let go");
+
+    setup("Turbo let go of between two presses");
+    press(FIRE);
+    wait(70);
+    expect(releases[FIRE] == 1 && presses[FIRE] == 0, "is up just then");
+    release(FIRE);
+    wait(1000);
+    expect(presses[FIRE] == 0, "isn't pressed again");
+
+    setup("Turbo at half the depth");
+    depth_now = 500;
+    press(FIRE);
+    wait(2000);
+    expect(near(presses[FIRE], 10), "half as often");
+    expect(shortest[FIRE] == 100 && longest[FIRE] == 100, "for twice as long");
+
+    setup("Fastest turbo");
+    percent = 200;
+    press(JUMP);
+    wait(1000);
+    expect(shortest[JUMP] == 17 && longest[JUMP] == 17, "17 ms each");
+    expect(near(presses[JUMP], 29), "29 per second");
+
+    setup("Two turbo buttons and a letter");
+    press(FIRE);
+    wait(20);
+    press(JUMP);
+    wait(10);
+    press(ARROW);
+    clear();
+    wait(1200);
+    expect(near(presses[FIRE], 12) && near(presses[JUMP], 35), "both go on");
+    expect(near(presses[ARROW], 26), "and so does the letter");
+    release(JUMP);
+    clear();
+    wait(1000);
+    expect(near(presses[FIRE], 10) && near(presses[ARROW], 25), "also after letting one go");
+
+    setup("Turbo and a layer change");
+    press(FIRE);
+    wait(400);
+    repeat_keys_stop(&rk);
+    clear();
+    wait(400);
+    expect(presses[FIRE] == 0 && releases[FIRE] == 0, "stops");
 
     printf("\n%s: %d failed\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

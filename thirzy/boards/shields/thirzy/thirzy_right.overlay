@@ -34,8 +34,9 @@
     };
 
     /* Devices of their own next to the keyboard, if the keymap has keys for them */
-    joystick {
-        compatible = "thirzy,joystick";
+    space_mouse {
+        compatible = "thirzy,space-mouse";
+        spacemouse-id;
         inputs = <&analog_3d &split_3d>;
     };
 

@@ -31,9 +31,7 @@
 
 LOG_MODULE_REGISTER(thirzy_gamepad, CONFIG_THIRZY_LOG_LEVEL);
 
-/* Passing through other layers shouldn't make the computer lose the gamepad */
-#define REMOVE_AFTER K_SECONDS(1)
-
+#define REPORT_ID 1
 #define FULL 127
 
 /* As Xbox controllers have them over Bluetooth, but 8 bits per axis */
@@ -52,7 +50,7 @@ static const uint8_t report_map[] = {
     0x05, 0x01,       /* Usage Page (Generic Desktop) */
     0x09, 0x05,       /* Usage (Game Pad) */
     0xa1, 0x01,       /* Collection (Application) */
-    0x85, HID_DEVICE_REPORT_ID, /*   Report ID */
+    0x85, REPORT_ID,  /*   Report ID */
     0x09, 0x30,       /*   Usage (X) */
     0x09, 0x31,       /*   Usage (Y) */
     0x09, 0x32,       /*   Usage (Z) */
@@ -94,10 +92,10 @@ static const bool from_split[] = {DT_INST_FOREACH_PROP_ELEM_SEP(0, inputs, IS_SP
 
 static struct k_spinlock lock;
 static int8_t axes[ARRAY_SIZE(from_split)][AXES];
-/* One bit per PAD_ and DPAD_ button */
+/* BUTTONS_GAMEPAD of the buttons in dt-bindings/thirzy/axis.h */
 static uint32_t buttons;
 
-static void get_report(void *data) {
+static bool get_report(void *data) {
     struct report *report = data;
     uint32_t held;
 
@@ -117,16 +115,22 @@ static void get_report(void *data) {
 
     /* Rows: up, middle, down. Columns: left, middle, right */
     static const uint8_t dpad[3][3] = {{8, 1, 2}, {7, 0, 3}, {6, 5, 4}};
-    int x = IS_BIT_SET(held, DPAD_RIGHT) - IS_BIT_SET(held, DPAD_LEFT);
-    int y = IS_BIT_SET(held, DPAD_DOWN) - IS_BIT_SET(held, DPAD_UP);
+    int x = !!(held & DPAD_RIGHT) - !!(held & DPAD_LEFT);
+    int y = !!(held & DPAD_DOWN) - !!(held & DPAD_UP);
 
     report->dpad = dpad[y + 1][x + 1];
+    return true;
 }
 
-HID_DEVICE_DEFINE(gamepad, HID_DEVICE_GAMEPAD_HANDLE, report_map, struct report, get_report, NULL);
+static const struct hid_report inputs[] = {
+    {.id = REPORT_ID, .type = HID_REPORT_INPUT, .size = sizeof(struct report), .get = get_report},
+};
 
-void thirzy_gamepad_button(uint32_t button, bool pressed) {
-    K_SPINLOCK(&lock) { WRITE_BIT(buttons, button, pressed); }
+HID_DEVICE_DEFINE(gamepad, NULL, HID_DEVICE_GAMEPAD_HANDLE, report_map, inputs,
+                  HID_DEVICE_INPUT(gamepad, inputs[0]));
+
+void thirzy_gamepad_buttons(uint32_t changed, bool pressed) {
+    K_SPINLOCK(&lock) { buttons = pressed ? buttons | changed : buttons & ~changed; }
     hid_device_send(&gamepad);
 }
 
@@ -171,23 +175,8 @@ static void on_disconnected(struct bt_conn *conn, uint8_t reason) {
 
 BT_CONN_CB_DEFINE(thirzy_gamepad_conn) = {.disconnected = on_disconnected};
 
-static bool wanted(void) { return thirzy_key_lists_gamepad(zmk_keymap_layer_state()); }
-
-static void update(struct k_work *work) {
-    if (wanted() == gamepad.present) {
-        return;
-    }
-
-    int err = gamepad.present ? hid_device_remove(&gamepad) : hid_device_add(&gamepad);
-
-    if (err) {
-        LOG_ERR("Can't %s the gamepad (%d)", gamepad.present ? "remove" : "add", err);
-    }
-}
-static K_WORK_DELAYABLE_DEFINE(update_work, update);
-
 static int on_layers_changed(const zmk_event_t *eh) {
-    k_work_reschedule(&update_work, wanted() ? K_NO_WAIT : REMOVE_AFTER);
+    hid_device_show(&gamepad, thirzy_key_lists_gamepad(zmk_keymap_layer_state()));
     return ZMK_EV_EVENT_BUBBLE;
 }
 

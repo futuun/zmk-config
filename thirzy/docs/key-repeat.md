@@ -68,6 +68,20 @@ Hold `&spd 25` and everything goes at 25 percent of its speed: key repeat, mouse
 scrolling. `&spd 200` doubles it. With several held, the last one pressed counts. Keys
 never repeat more than 100 times per second.
 
+## Turbo buttons
+
+A gamepad or 3D mouse button (`&bp`) with a `repeat-per-second` presses itself again and
+again while it's held: `15` is 15 times per second all the way down, and less when it's
+held less deep.
+
+- It starts right away, and other keys don't stop it. Several can go at once.
+- It's down half of the time and let go for the other half, at least 17 ms each. That makes
+  29 times per second the fastest.
+- Up to 16 times per second, a game at 60 frames per second sees every press. Above that it
+  misses some, because Bluetooth only sends every 15 ms: at 29 it sees about 24.
+- `default-repeat-after-tap` leaves it alone. With its own `repeat-after-tap` of `1`, holding
+  the button just holds it, and a tap before that makes it turbo.
+
 ## What repeats
 
 - The key's whole binding, with the modifiers held at that moment. With Shift and Option

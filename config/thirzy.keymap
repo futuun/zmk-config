@@ -249,7 +249,7 @@
                 &to 4     &spd 10   &spd 25   &spd 200  &kp C_VOL_UP    &kp C_NEXT &ax SCROLL_RIGHT &ax SCROLL_UP  &ax SCROLL_DOWN &ax SCROLL_LEFT
                 &to 3     &mkp MCLK &mkp RCLK &mkp LCLK &kp C_VOL_DN    &kp C_PP   &ax MOUSE_LEFT   &ax MOUSE_DOWN &ax MOUSE_UP    &ax MOUSE_RIGHT
                 &kp LCTRL &kp LALT  &kp LGUI  &kp LSHFT &kp C_MUTE      &kp C_PREV &kp LEFT         &kp DOWN       &kp UP          &kp RIGHT
-                                    &ack      &to 0     &to 5           &erase     &to 0            &quote
+                                    &ack      &to 6     &to 5           &erase     &to 0            &quote
             >;
 
             // The mouse and scroll keys at 0: as shallow as noise allows
@@ -320,10 +320,10 @@
             display-name = "3D";
 
             bindings = <
-                &trans &trans &trans &trans &trans    &jskp VIEW_FIT  &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
-                &ax MOUSE_RIGHT &ax MOUSE_UP    &ax MOUSE_DOWN &ax MOUSE_LEFT &trans   &jskp VIEW_HOME &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
-                &trans &trans &trans &trans   &trans             &trans          &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
-                                             &trans         &trans         &to 1              &trans          &trans         &trans
+                &trans          &trans       &trans         &trans         &trans    &bp VIEW_BUTTON_1 &ax ROLL_LEFT  &ax ZOOM_IN    &ax ZOOM_OUT &ax ROLL_RIGHT
+                &ax MOUSE_RIGHT &ax MOUSE_UP &ax MOUSE_DOWN &ax MOUSE_LEFT &trans    &bp VIEW_BUTTON_2 &ax ORBIT_LEFT &ax ORBIT_DOWN &ax ORBIT_UP &ax ORBIT_RIGHT
+                &trans          &trans       &trans         &trans         &trans    &trans            &ax PAN_LEFT   &ax PAN_DOWN   &ax PAN_UP   &ax PAN_RIGHT
+                                             &trans         &to 6          &to 1     &trans            &trans         &trans
             >;
 
             actuation-percent = <
@@ -345,10 +345,50 @@
                     _ _ _    _ _ _
             >;
             repeat-per-second = <
-                _    _    _    _    _    _ 1000 4000 4000 1000
-                2000 2000 2000 2000 _    _ 2000 2000 2000 2000
-                _    _    _    _    _    _ 5000 5000 5000 5000
+                _    _    _    _    _    _ 350  350  350  350
+                2000 2000 2000 2000 _    _ 350  350  350  350
+                _    _    _    _    _    _ 350  350  350  350
                           _    _    _    _ _    _
+            >;
+        };
+
+        // From FUNCTION, for trying the gamepad (thirzy/docs/gamepad.md). The
+        // sticks are on the home row, the halves mirror each other
+        game_pad {
+            display-name = "GAMEPAD";
+
+            bindings = <
+                &bp PAD_LS        &bp PAD_BACK   &bp PAD_LB       &ax LTRIGGER     &trans            &trans         &ax RTRIGGER    &bp PAD_RB      &bp PAD_START  &bp PAD_RS
+                &ax LSTICK_RIGHT  &ax LSTICK_UP  &ax LSTICK_DOWN  &ax LSTICK_LEFT  &bp PAD_SHARE     &bp PAD_GUIDE  &ax RSTICK_LEFT &ax RSTICK_DOWN &ax RSTICK_UP  &ax RSTICK_RIGHT
+                &bp DPAD_RIGHT    &bp DPAD_UP    &bp DPAD_DOWN    &bp DPAD_LEFT    &bp PAD_B         &bp PAD_A      &bp PAD_A       &bp PAD_B       &bp PAD_X      &bp PAD_Y
+                                                 &trans           &trans           &to 5             &trans         &trans          &trans
+            >;
+
+            // The sticks and triggers move as early as noise allows
+            actuation-percent = <
+                _ _ _ 0 _    _ 0 _ _ _
+                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            rapid-trigger-percent = <
+                _ _ _ 0 _    _ 0 _ _ _
+                0 0 0 0 _    _ 0 0 0 0
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            socd-pair = <
+                _ _ _ _ _    _ _ _ _ _
+                3 4 4 3 _    _ 3 4 4 3
+                _ _ _ _ _    _ _ _ _ _
+                    _ _ _    _ _ _
+            >;
+            // Turbo B and turbo A
+            repeat-per-second = <
+                _ _ _ _ _    _ _ _ _ _
+                _ _ _ _ _    _ _ _ _ _
+                _ _ _ _ 15  15 _ _ _ _
+                    _ _ _    _ _ _
             >;
         };
     };

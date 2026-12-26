@@ -126,10 +126,10 @@ config THIRZY_GAMEPAD
     depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
     select THIRZY_HID_DEVICE
 
-config THIRZY_JOYSTICK
+config THIRZY_SPACE_MOUSE
     bool
     default y
-    depends on DT_HAS_THIRZY_JOYSTICK_ENABLED
+    depends on DT_HAS_THIRZY_SPACE_MOUSE_ENABLED
     depends on ZMK_BLE && INPUT && THIRZY_KEY_LISTS
     depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
     select THIRZY_HID_DEVICE

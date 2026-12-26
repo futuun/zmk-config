@@ -48,8 +48,8 @@ normal firmware. Forget "Thirzy" on the Mac first and pair it again after.
 | `src/behavior_hall_recalibrate.c` | `&hall_cal` |
 | `src/analog_mouse.c`, `src/behavior_analog_axis.c` | `&ax`: cursor, scroll and 3D movement from key depth |
 | `src/analog_stick.c`, `src/gamepad.c` | The gamepad: stick positions from key depth, and the device the computer sees |
-| `src/joystick.c` | The 3D mouse the computer sees |
-| `src/hid_device.c`, `src/behavior_hid_button.c` | What those two share: their Bluetooth service, and `&gkp` and `&jskp` |
+| `src/space_mouse.c` | The 3D mouse the computer sees, in a SpaceMouse's format |
+| `src/hid_device.c`, `src/behavior_button_press.c` | What the gamepad and 3D mouse share: their Bluetooth services, and `&bp` for their buttons |
 | `src/behavior_analog_speed.c` | `&spd`: hold for slower or faster repeat, mouse and scrolling |
 | `tests/hall_keys/` | Host simulation of `hall_keys.c` |
 | `tests/key_repeat/` | Host tests of `repeat_keys.c` |

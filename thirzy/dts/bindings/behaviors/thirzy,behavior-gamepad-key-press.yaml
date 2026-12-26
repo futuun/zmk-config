@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: MIT
-
-description: |
-  Presses a gamepad button, one of PAD_ and DPAD_ in dt-bindings/thirzy/axis.h.
-
-compatible: "thirzy,behavior-gamepad-key-press"
-
-include: one_param.yaml
