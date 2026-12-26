@@ -1,0 +1,48 @@
+From 4429ad1e88a4c3ef852d3e31012eb764489e5979 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 01:55:01 +0100
+Subject: [PATCH] Keep a peripheral's battery level when a computer disconnects
+
+The central reported 0% for any connection that ended. For a computer's, the
+source was -EINVAL cut to 8 bits, so it also wrote past the array of levels.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ app/src/split/bluetooth/central.c | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/app/src/split/bluetooth/central.c b/app/src/split/bluetooth/central.c
+index 2401cdac..2229754f 100644
+--- a/app/src/split/bluetooth/central.c
++++ b/app/src/split/bluetooth/central.c
+@@ -974,15 +974,19 @@ static void split_central_disconnected(struct bt_conn *conn, uint8_t reason) {
+     LOG_DBG("Disconnected: %s (reason %d)", addr, reason);
+ 
+ #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
+-    struct peripheral_event_wrapper ev = {
+-        .source = peripheral_slot_index_for_conn(conn),
+-        .event = {.type = ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_BATTERY_EVENT,
+-                  .data = {.battery_event = {
+-                               .level = 0,
+-                           }}}};
++    // Computers disconnect here too, they have no slot
++    int slot_idx = peripheral_slot_index_for_conn(conn);
++    if (slot_idx >= 0) {
++        struct peripheral_event_wrapper ev = {
++            .source = slot_idx,
++            .event = {.type = ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_BATTERY_EVENT,
++                      .data = {.battery_event = {
++                                   .level = 0,
++                               }}}};
+ 
+-    k_msgq_put(&peripheral_event_msgq, &ev, K_NO_WAIT);
+-    k_work_submit(&peripheral_event_work);
++        k_msgq_put(&peripheral_event_msgq, &ev, K_NO_WAIT);
++        k_work_submit(&peripheral_event_work);
++    }
+ #endif // IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
+ 
+ #if IS_ENABLED(CONFIG_ZMK_INPUT_SPLIT)
+-- 
+2.54.0 (Apple Git-157)
+

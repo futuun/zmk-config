@@ -42,3 +42,19 @@ patches:
     email: noreply@anthropic.com
     date: 2026-12-24
     apply-command: git am --no-gpg-sign --quiet
+  # The 3D mouse needs an id of its own, see thirzy/src/hid_device.c
+  - path: zmk/optional-dis.patch
+    sha256sum: 84dbc6b83b5a0fcf761ff3dc7a052acde24f723fbbfc07fc04048ec64a551de9
+    module: zmk
+    author: Claude
+    email: noreply@anthropic.com
+    date: 2026-12-26
+    apply-command: git am --no-gpg-sign --quiet
+  # Without it, the left half's battery drops to 0% whenever a computer disconnects
+  - path: zmk/battery-on-disconnect.patch
+    sha256sum: 91cc8ca3bf91784e4f7c9783918d7b65c13345c22c0619fcea98cd18f775041c
+    module: zmk
+    author: Claude
+    email: noreply@anthropic.com
+    date: 2026-12-26
+    apply-command: git am --no-gpg-sign --quiet

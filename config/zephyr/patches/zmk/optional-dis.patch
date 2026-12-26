@@ -1,0 +1,28 @@
+From 710c44250fae1ae9c2db680d5f7c02ab66ea745f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 01:25:20 +0100
+Subject: [PATCH] Let the Device Information service be turned off
+
+So a module can have its own, whose id changes while connected.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ app/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/app/Kconfig b/app/Kconfig
+index 4ba9e49d..04f792a0 100644
+--- a/app/Kconfig
++++ b/app/Kconfig
+@@ -166,7 +166,7 @@ menuconfig ZMK_BLE
+     select BT_SMP_SC_PAIR_ONLY
+     select BT_SMP_APP_PAIRING_ACCEPT
+     select BT_PERIPHERAL
+-    select BT_DIS
++    imply BT_DIS
+     imply BT_DEVICE_NAME_DYNAMIC
+     imply BT_SETTINGS if !ARCH_POSIX
+     imply SETTINGS if !ARCH_POSIX
+-- 
+2.54.0 (Apple Git-157)
+
